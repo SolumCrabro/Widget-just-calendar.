@@ -19,7 +19,8 @@ object NoteStore {
                     id = item.optLong("id"),
                     date = item.optString("date"),
                     text = item.optString("text"),
-                    done = item.optBoolean("done")
+                    done = item.optBoolean("done"),
+                    category = item.optString("category", "Личное")
                 )
             }
         }.getOrDefault(emptyList())
@@ -33,6 +34,7 @@ object NoteStore {
                 put("date", note.date)
                 put("text", note.text)
                 put("done", note.done)
+                put("category", note.category)
             })
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
