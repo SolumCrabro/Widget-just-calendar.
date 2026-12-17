@@ -16,6 +16,15 @@ class CalendarWidgetProvider : AppWidgetProvider() {
         ids.forEach { id -> updateOne(context, manager, id) }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle
+    ) {
+        updateOne(context, manager, appWidgetId)
+    }
+
     companion object {
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -26,6 +35,10 @@ class CalendarWidgetProvider : AppWidgetProvider() {
         }
 
         private fun updateOne(context: Context, manager: AppWidgetManager, id: Int) {
+            val options = manager.getAppWidgetOptions(id)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val compact = width < 220 || height < 145
             val now = LocalDate.now()
             val locale = Locale("ru")
             val month = now.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
@@ -33,7 +46,9 @@ class CalendarWidgetProvider : AppWidgetProvider() {
             val first = now.withDayOfMonth(1)
             val offset = first.dayOfWeek.value - 1
             val days = first.lengthOfMonth()
-            val cells = buildString {
+            val cells = if (compact) {
+                now.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale))
+            } else buildString {
                 append("ПН   ВТ   СР   ЧТ   ПТ   СБ   ВС\n")
                 repeat(offset) { append("     ") }
                 for (day in 1..days) {
@@ -49,6 +64,9 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.widget_month, month)
                 setTextViewText(R.id.widget_dates, cells)
                 setTextViewText(R.id.widget_notes, noteText)
+                setTextViewTextSize(R.id.widget_month, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 14f else 18f)
+                setTextViewTextSize(R.id.widget_dates, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 13f else 14f)
+                setTextViewTextSize(R.id.widget_notes, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 13f)
                 val intent = PendingIntent.getActivity(
                     context, 0, Intent(context, MainActivity::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
