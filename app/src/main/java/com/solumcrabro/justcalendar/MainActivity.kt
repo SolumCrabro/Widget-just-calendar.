@@ -51,6 +51,7 @@ private fun CalendarScreen() {
     var selected by remember { mutableStateOf(LocalDate.now()) }
     var showAdd by remember { mutableStateOf(false) }
     var newText by remember { mutableStateOf("") }
+    var newCategory by remember { mutableStateOf("Личное") }
     var filter by remember { mutableStateOf("Все") }
 
     val dayNotes = notes.filter { it.date == selected.toString() }
@@ -159,8 +160,7 @@ private fun CalendarScreen() {
                 }
                 Spacer(Modifier.height(4.dp))
                 val visibleNotes = dayNotes.filter {
-                    filter == "Все" || (filter == "Работа" && it.text.startsWith("[Работа]")) ||
-                        (filter == "Личное" && it.text.startsWith("[Личное]"))
+                    filter == "Все" || it.category == filter
                 }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(visibleNotes, key = { it.id }) { note ->
@@ -195,7 +195,7 @@ private fun CalendarScreen() {
                 )
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(
-                    onClick = { newText = ""; showAdd = true },
+                    onClick = { newText = ""; newCategory = "Личное"; showAdd = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = Accent.copy(alpha = .20f), contentColor = Accent
@@ -221,6 +221,16 @@ private fun CalendarScreen() {
                         placeholder = { Text("Например: позвонить в сервис") }
                     )
                     Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Работа", "Личное").forEach { category ->
+                            FilterChip(
+                                selected = newCategory == category,
+                                onClick = { newCategory = category },
+                                label = { Text(category) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text("Дата: ${selected.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))}",
                         color = Muted, fontSize = 12.sp)
                 }
@@ -231,7 +241,8 @@ private fun CalendarScreen() {
                         val updated = notes + Note(
                             id = System.currentTimeMillis(),
                             date = selected.toString(),
-                            text = newText.trim()
+                            text = newText.trim(),
+                            category = newCategory
                         )
                         notes = updated
                         NoteStore.save(context, updated)
