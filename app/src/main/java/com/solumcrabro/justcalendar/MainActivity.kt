@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ReminderScheduler.ensureChannel(this)
+        ReminderScheduler.rescheduleAll(this)
         handleIncomingIntent(intent)
         setContent {
             val themeMode by NoteStore.observeTheme(this)
