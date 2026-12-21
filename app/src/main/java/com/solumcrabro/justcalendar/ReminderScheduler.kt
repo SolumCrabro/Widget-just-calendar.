@@ -55,7 +55,7 @@ object ReminderScheduler {
         }
     }
 
-    fun rescheduleAll(context: Context) {
+    fun rescheduleAll(context: Context, cancelPast: Boolean = false) {
         val now = System.currentTimeMillis()
         NoteStore.load(context).forEach { note ->
             if (!note.done && note.reminderEnabled && !note.time.isNullOrBlank()) {
@@ -63,6 +63,8 @@ object ReminderScheduler {
                 if (triggerAtMillis != null && triggerAtMillis > now) {
                     cancel(context, note.id, dismissNotification = false)
                     scheduleAlarm(context, note, triggerAtMillis)
+                } else if (cancelPast) {
+                    cancel(context, note.id, dismissNotification = false)
                 }
             }
         }
