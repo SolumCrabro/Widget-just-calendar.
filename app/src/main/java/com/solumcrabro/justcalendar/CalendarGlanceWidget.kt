@@ -239,6 +239,7 @@ private fun CompactHorizontalWidget(context: Context, state: WidgetSnapshot) {
         .replace(".", "")
         .uppercase(ru)
 
+    val today = LocalDate.now()
     val monday = state.selectedDate.with(DayOfWeek.MONDAY)
     val stripStart = if (state.selectedDate.dayOfWeek.value <= 5) monday else monday.plusDays(2)
     val stripDays = (0 until 5).map { stripStart.plusDays(it.toLong()) }
@@ -258,39 +259,87 @@ private fun CompactHorizontalWidget(context: Context, state: WidgetSnapshot) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (state.selectedDate != today) "Сегодня" else monthYearLabel,
+                    style = TextStyle(
+                        color = ColorProvider(
+                            if (state.selectedDate != today) p.accent else p.textSecondary
+                        ),
+                        fontSize = 10.sp,
+                        fontWeight = if (state.selectedDate != today) FontWeight.Medium else FontWeight.Normal
+                    ),
+                    maxLines = 1,
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .clickable(
+                            actionRunCallback<SelectDateAction>(
+                                actionParametersOf(PARAM_DATE to today.toString())
+                            )
+                        )
+                )
+                Text(
+                    text = "‹",
+                    style = TextStyle(
+                        color = ColorProvider(p.textSecondary),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    modifier = GlanceModifier
+                        .clickable(
+                            actionRunCallback<SelectDateAction>(
+                                actionParametersOf(
+                                    PARAM_DATE to state.selectedDate.minusWeeks(1).toString()
+                                )
+                            )
+                        )
+                        .padding(horizontal = 4.dp)
+                )
+                Text(
+                    text = "›",
+                    style = TextStyle(
+                        color = ColorProvider(p.textSecondary),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    modifier = GlanceModifier
+                        .clickable(
+                            actionRunCallback<SelectDateAction>(
+                                actionParametersOf(
+                                    PARAM_DATE to state.selectedDate.plusWeeks(1).toString()
+                                )
+                            )
+                        )
+                        .padding(horizontal = 4.dp)
+                )
+            }
+
+            Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .clickable(actionStartActivity(openAppIntent(context, state.selectedDate))),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "${state.selectedDate.dayOfMonth}",
                     style = TextStyle(
                         color = ColorProvider(p.textPrimary),
-                        fontSize = 28.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
                 Spacer(GlanceModifier.width(6.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = monthYearLabel,
-                        style = TextStyle(
-                            color = ColorProvider(p.textSecondary),
-                            fontSize = 10.sp
-                        ),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "$monthShort · $weekdayShort",
-                        style = TextStyle(
-                            color = ColorProvider(p.textPrimary),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = "$monthShort · $weekdayShort",
+                    style = TextStyle(
+                        color = ColorProvider(p.textPrimary),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
             }
 
             Spacer(GlanceModifier.height(8.dp))

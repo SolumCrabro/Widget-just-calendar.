@@ -15,6 +15,7 @@ object NoteStore {
     private const val KEY_NOTES = "notes"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_WIDGET_DATE = "widget_selected_date"
+    private const val KEY_WIDGET_DATE_SET_ON = "widget_selected_date_set_on"
     private const val KEY_WIDGET_MONTH = "widget_month"
     private const val KEY_WIDGET_FILTER = "widget_filter"
 
@@ -150,26 +151,42 @@ object NoteStore {
     }
 
     fun loadWidgetDate(context: Context): LocalDate {
-        val raw = prefs(context).getString(KEY_WIDGET_DATE, null)
-        return runCatching { if (raw != null) LocalDate.parse(raw) else LocalDate.now() }
-            .getOrElse { LocalDate.now() }
+        val sp = prefs(context)
+        val today = LocalDate.now()
+        val setOn = sp.getString(KEY_WIDGET_DATE_SET_ON, null)
+        if (setOn != null && setOn != today.toString()) {
+            return today
+        }
+        val raw = sp.getString(KEY_WIDGET_DATE, null)
+        return runCatching { if (raw != null) LocalDate.parse(raw) else today }
+            .getOrElse { today }
     }
 
     fun saveWidgetDate(context: Context, date: LocalDate) {
         prefs(context).edit()
             .putString(KEY_WIDGET_DATE, date.toString())
+            .putString(KEY_WIDGET_DATE_SET_ON, LocalDate.now().toString())
             .putString(KEY_WIDGET_MONTH, YearMonth.from(date).toString())
             .apply()
     }
 
     fun loadWidgetMonth(context: Context): YearMonth {
-        val raw = prefs(context).getString(KEY_WIDGET_MONTH, null)
+        val sp = prefs(context)
+        val today = LocalDate.now()
+        val setOn = sp.getString(KEY_WIDGET_DATE_SET_ON, null)
+        if (setOn != null && setOn != today.toString()) {
+            return YearMonth.from(today)
+        }
+        val raw = sp.getString(KEY_WIDGET_MONTH, null)
         return runCatching { if (raw != null) YearMonth.parse(raw) else YearMonth.from(loadWidgetDate(context)) }
             .getOrElse { YearMonth.now() }
     }
 
     fun saveWidgetMonth(context: Context, month: YearMonth) {
-        prefs(context).edit().putString(KEY_WIDGET_MONTH, month.toString()).apply()
+        prefs(context).edit()
+            .putString(KEY_WIDGET_MONTH, month.toString())
+            .putString(KEY_WIDGET_DATE_SET_ON, LocalDate.now().toString())
+            .apply()
     }
 
     fun loadWidgetFilter(context: Context): String =
