@@ -1,26 +1,42 @@
 package com.solumcrabro.justcalendar
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.YearMonth
 
 object NoteStore {
     private const val PREFS = "just_calendar"
     private const val KEY_NOTES = "notes"
+    private const val KEY_THEME = "theme_mode"
+    private const val KEY_WIDGET_DATE = "widget_selected_date"
+    private const val KEY_WIDGET_MONTH = "widget_month"
+    private const val KEY_WIDGET_FILTER = "widget_filter"
+
+    private fun prefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun load(context: Context): List<Note> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_NOTES, "[]") ?: "[]"
+        val raw = prefs(context).getString(KEY_NOTES, "[]") ?: "[]"
         return runCatching {
             val array = JSONArray(raw)
             (0 until array.length()).map { i ->
                 val item = array.getJSONObject(i)
+                val rawTime = item.optString("time", "").takeIf { it.isNotBlank() }
                 Note(
                     id = item.optLong("id"),
                     date = item.optString("date"),
                     text = item.optString("text"),
-                    done = item.optBoolean("done"),
-                    category = item.optString("category", "Личное")
+                    done = item.optBoolean("done", false),
+                    category = item.optString("category", Note.CATEGORY_PERSONAL),
+                    time = rawTime,
+                    isImportant = item.optBoolean("isImportant", false),
+                    reminderEnabled = item.optBoolean("reminderEnabled", false)
                 )
             }
         }.getOrDefault(emptyList())
@@ -35,10 +51,126 @@ object NoteStore {
                 put("text", note.text)
                 put("done", note.done)
                 put("category", note.category)
+                if (!note.time.isNullOrBlank()) put("time", note.time)
+                put("isImportant", note.isImportant)
+                put("reminderEnabled", note.reminderEnabled)
             })
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_NOTES, array.toString()).apply()
+        prefs(context).edit().putString(KEY_NOTES, array.toString()).apply()
         CalendarWidgetProvider.updateAll(context)
+    }
+
+    fun upsertNote(context: Context, note: Note): List<Note> {
+        val current = load(context)
+        val exists = current.any { it.id == note.id }
+        val updated = if (exists) {
+            current.map { if (it.id == note.id) note else it }
+        } else {
+            current + note
+        }
+        save(context, updated)
+        ReminderScheduler.schedule(context, note)
+        return updated
+    }
+
+    fun deleteNote(context: Context, noteId: Long): List<Note> {
+        val updated = load(context).filterNot { it.id == noteId }
+        ReminderScheduler.cancel(context, noteId)
+        save(context, updated)
+        return updated
+    }
+
+    fun toggleDone(context: Context, noteId: Long): List<Note> {
+        val current = load(context)
+        var toggled: Note? = null
+        val updated = current.map { note ->
+            if (note.id == noteId) {
+                note.copy(done = !note.done).also { toggled = it }
+            } else {
+                note
+            }
+        }
+        save(context, updated)
+        toggled?.let { ReminderScheduler.schedule(context, it) }
+        return updated
+    }
+
+    fun markDone(context: Context, noteId: Long): List<Note> {
+        val current = load(context)
+        var changed: Note? = null
+        val updated = current.map { note ->
+            if (note.id == noteId && !note.done) {
+                note.copy(done = true).also { changed = it }
+            } else {
+                note
+            }
+        }
+        if (changed != null) {
+            save(context, updated)
+            ReminderScheduler.cancel(context, noteId)
+        }
+        return updated
+    }
+
+    fun observeNotes(context: Context): Flow<List<Note>> = callbackFlow {
+        val sp = prefs(context)
+        trySend(load(context))
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_NOTES || key == null) {
+                trySend(load(context))
+            }
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    fun loadTheme(context: Context): ThemeMode =
+        ThemeMode.fromKey(prefs(context).getString(KEY_THEME, ThemeMode.DARK.key))
+
+    fun saveTheme(context: Context, mode: ThemeMode) {
+        prefs(context).edit().putString(KEY_THEME, mode.key).apply()
+        CalendarWidgetProvider.updateAll(context)
+    }
+
+    fun observeTheme(context: Context): Flow<ThemeMode> = callbackFlow {
+        val sp = prefs(context)
+        trySend(loadTheme(context))
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_THEME || key == null) {
+                trySend(loadTheme(context))
+            }
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    fun loadWidgetDate(context: Context): LocalDate {
+        val raw = prefs(context).getString(KEY_WIDGET_DATE, null)
+        return runCatching { if (raw != null) LocalDate.parse(raw) else LocalDate.now() }
+            .getOrElse { LocalDate.now() }
+    }
+
+    fun saveWidgetDate(context: Context, date: LocalDate) {
+        prefs(context).edit()
+            .putString(KEY_WIDGET_DATE, date.toString())
+            .putString(KEY_WIDGET_MONTH, YearMonth.from(date).toString())
+            .apply()
+    }
+
+    fun loadWidgetMonth(context: Context): YearMonth {
+        val raw = prefs(context).getString(KEY_WIDGET_MONTH, null)
+        return runCatching { if (raw != null) YearMonth.parse(raw) else YearMonth.from(loadWidgetDate(context)) }
+            .getOrElse { YearMonth.now() }
+    }
+
+    fun saveWidgetMonth(context: Context, month: YearMonth) {
+        prefs(context).edit().putString(KEY_WIDGET_MONTH, month.toString()).apply()
+    }
+
+    fun loadWidgetFilter(context: Context): String =
+        prefs(context).getString(KEY_WIDGET_FILTER, Note.CATEGORY_ALL) ?: Note.CATEGORY_ALL
+
+    fun saveWidgetFilter(context: Context, filter: String) {
+        prefs(context).edit().putString(KEY_WIDGET_FILTER, filter).apply()
     }
 }
