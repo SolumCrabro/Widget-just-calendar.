@@ -532,188 +532,186 @@ private fun WidgetMonthCalendar(
         .format(DateTimeFormatter.ofPattern("EEEE, d", ru))
         .replaceFirstChar { it.titlecase(ru) }
 
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = monthTitle,
-            style = TextStyle(
-                color = ColorProvider(p.textPrimary),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            maxLines = 1,
-            modifier = GlanceModifier
-                .defaultWeight()
-                .clickable(actionStartActivity(openAppIntent(context, state.selectedDate)))
-        )
-
-        Text(
-            text = "‹",
-            style = TextStyle(
-                color = ColorProvider(p.textSecondary),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            modifier = GlanceModifier
-                .clickable(
-                    actionRunCallback<ChangeMonthAction>(
-                        actionParametersOf(PARAM_MONTH_DELTA to -1)
-                    )
-                )
-                .padding(horizontal = 6.dp)
-        )
-        Text(
-            text = "›",
-            style = TextStyle(
-                color = ColorProvider(p.textSecondary),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            modifier = GlanceModifier
-                .clickable(
-                    actionRunCallback<ChangeMonthAction>(
-                        actionParametersOf(PARAM_MONTH_DELTA to 1)
-                    )
-                )
-                .padding(horizontal = 6.dp)
-        )
-
-        Spacer(GlanceModifier.width(4.dp))
-        Box(
-            modifier = GlanceModifier
-                .background(ImageProvider(p.pillRes))
-                .clickable(
-                    actionRunCallback<SelectDateAction>(
-                        actionParametersOf(PARAM_DATE to today.toString())
-                    )
-                )
-                .padding(horizontal = 7.dp, vertical = 2.dp)
+    Column(modifier = GlanceModifier.fillMaxWidth()) {
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = selectedPill,
+                text = monthTitle,
+                style = TextStyle(
+                    color = ColorProvider(p.textPrimary),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1,
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .clickable(actionStartActivity(openAppIntent(context, state.selectedDate)))
+            )
+
+            Text(
+                text = "‹",
                 style = TextStyle(
                     color = ColorProvider(p.textSecondary),
-                    fontSize = 10.sp
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
                 ),
-                maxLines = 1
+                modifier = GlanceModifier
+                    .clickable(
+                        actionRunCallback<ChangeMonthAction>(
+                            actionParametersOf(PARAM_MONTH_DELTA to -1)
+                        )
+                    )
+                    .padding(horizontal = 6.dp)
             )
-        }
-    }
+            Text(
+                text = "›",
+                style = TextStyle(
+                    color = ColorProvider(p.textSecondary),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                modifier = GlanceModifier
+                    .clickable(
+                        actionRunCallback<ChangeMonthAction>(
+                            actionParametersOf(PARAM_MONTH_DELTA to 1)
+                        )
+                    )
+                    .padding(horizontal = 6.dp)
+            )
 
-    Spacer(GlanceModifier.height(6.dp))
-
-    Row(modifier = GlanceModifier.fillMaxWidth()) {
-        listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { dow ->
+            Spacer(GlanceModifier.width(4.dp))
             Box(
-                modifier = GlanceModifier.defaultWeight(),
-                contentAlignment = Alignment.Center
+                modifier = GlanceModifier
+                    .background(ImageProvider(p.pillRes))
+                    .clickable(
+                        actionRunCallback<SelectDateAction>(
+                            actionParametersOf(PARAM_DATE to today.toString())
+                        )
+                    )
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = dow,
-                    style = TextStyle(color = ColorProvider(p.textSecondary), fontSize = 10.sp)
+                    text = selectedPill,
+                    style = TextStyle(
+                        color = ColorProvider(p.textSecondary),
+                        fontSize = 10.sp
+                    ),
+                    maxLines = 1
                 )
             }
         }
-    }
 
-    Spacer(GlanceModifier.height(4.dp))
-
-    val first = state.currentMonth.atDay(1)
-    val offset = first.dayOfWeek.value - 1
-    val daysCount = state.currentMonth.lengthOfMonth()
-    val rows = (offset + daysCount + 6) / 7
-
-    for (week in 0 until rows) {
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            for (col in 0 until 7) {
-                val day = week * 7 + col - offset + 1
-                if (day in 1..daysCount) {
-                    val date = state.currentMonth.atDay(day)
-                    val isSelected = date == state.selectedDate
-                    val isToday = date == today
-                    val hasNotes = datesWithNotes.contains(date.toString())
-
-                    Column(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .then(
-                                when {
-                                    isSelected -> GlanceModifier.background(
-                                        ImageProvider(R.drawable.widget_selected_day)
-                                    )
-                                    isToday -> GlanceModifier.background(
-                                        ImageProvider(R.drawable.widget_today_ring)
-                                    )
-                                    else -> GlanceModifier
-                                }
-                            )
-                            .clickable(
-                                actionRunCallback<SelectDateAction>(
-                                    actionParametersOf(PARAM_DATE to date.toString())
-                                )
-                            )
-                            .padding(vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "$day",
-                            style = TextStyle(
-                                color = ColorProvider(if (isSelected) Color.White else p.textPrimary),
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
-                            ),
-                            maxLines = 1
-                        )
-                        Text(
-                            text = if (hasNotes) "•" else " ",
-                            style = TextStyle(
-                                color = ColorProvider(if (isSelected) Color.White else p.dotColor),
-                                fontSize = 8.sp
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                } else {
-                    Box(modifier = GlanceModifier.defaultWeight()) {}
+        Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
+            listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { dow ->
+                Box(
+                    modifier = GlanceModifier.defaultWeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = dow,
+                        style = TextStyle(color = ColorProvider(p.textSecondary), fontSize = 10.sp)
+                    )
                 }
             }
         }
+
+        val first = state.currentMonth.atDay(1)
+        val offset = first.dayOfWeek.value - 1
+        val daysCount = state.currentMonth.lengthOfMonth()
+        val rows = (offset + daysCount + 6) / 7
+
+        Column(modifier = GlanceModifier.fillMaxWidth()) {
+            for (week in 0 until rows) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (col in 0 until 7) {
+                        val day = week * 7 + col - offset + 1
+                        if (day in 1..daysCount) {
+                            val date = state.currentMonth.atDay(day)
+                            val isSelected = date == state.selectedDate
+                            val isToday = date == today
+                            val hasNotes = datesWithNotes.contains(date.toString())
+
+                            Column(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .then(
+                                        when {
+                                            isSelected -> GlanceModifier.background(
+                                                ImageProvider(R.drawable.widget_selected_day)
+                                            )
+                                            isToday -> GlanceModifier.background(
+                                                ImageProvider(R.drawable.widget_today_ring)
+                                            )
+                                            else -> GlanceModifier
+                                        }
+                                    )
+                                    .clickable(
+                                        actionRunCallback<SelectDateAction>(
+                                            actionParametersOf(PARAM_DATE to date.toString())
+                                        )
+                                    )
+                                    .padding(vertical = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "$day",
+                                    style = TextStyle(
+                                        color = ColorProvider(if (isSelected) Color.White else p.textPrimary),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+                                    ),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (hasNotes) "•" else " ",
+                                    style = TextStyle(
+                                        color = ColorProvider(if (isSelected) Color.White else p.dotColor),
+                                        fontSize = 8.sp
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Box(modifier = GlanceModifier.defaultWeight()) {}
+                        }
+                    }
+                }
+            }
+        }
+
+        val progress = if (totalCount == 0) 0f else doneCount.toFloat() / totalCount
+        val percent = (progress * 100).toInt()
+
+        Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Прогресс дня · $doneCount из $totalCount",
+                    style = TextStyle(color = ColorProvider(p.textSecondary), fontSize = 10.sp),
+                    maxLines = 1,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                Text(
+                    text = "$percent%",
+                    style = TextStyle(color = ColorProvider(p.textSecondary), fontSize = 10.sp)
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = progress,
+                modifier = GlanceModifier.fillMaxWidth().height(5.dp).cornerRadius(3.dp),
+                color = ColorProvider(p.accent),
+                backgroundColor = ColorProvider(p.progressTrack)
+            )
+        }
     }
-
-    Spacer(GlanceModifier.height(6.dp))
-
-    val progress = if (totalCount == 0) 0f else doneCount.toFloat() / totalCount
-    val percent = (progress * 100).toInt()
-
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "Прогресс дня · $doneCount из $totalCount",
-            style = TextStyle(color = ColorProvider(p.textSecondary), fontSize = 10.sp),
-            maxLines = 1,
-            modifier = GlanceModifier.defaultWeight()
-        )
-        Text(
-            text = "$percent%",
-            style = TextStyle(color = ColorProvider(p.textSecondary), fontSize = 10.sp)
-        )
-    }
-
-    Spacer(GlanceModifier.height(4.dp))
-
-    LinearProgressIndicator(
-        progress = progress,
-        modifier = GlanceModifier.fillMaxWidth().height(5.dp).cornerRadius(3.dp),
-        color = ColorProvider(p.accent),
-        backgroundColor = ColorProvider(p.progressTrack)
-    )
 }
 
 @Composable
