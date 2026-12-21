@@ -416,7 +416,8 @@ private fun CompactHorizontalWidget(context: Context, state: WidgetSnapshot) {
             WidgetBottomBar(
                 context = context,
                 state = state,
-                compact = true
+                compact = true,
+                stacked = LocalSize.current.width < 360.dp
             )
         }
     }
@@ -773,7 +774,13 @@ private fun ColumnScope.WidgetNotesSection(
 
     Spacer(GlanceModifier.height(8.dp))
 
-    WidgetBottomBar(context = context, state = state, compact = false)
+    WidgetBottomBar(
+        context = context,
+        state = state,
+        compact = false,
+        stacked = LocalSize.current.width < 460.dp && LocalSize.current.width > LocalSize.current.height ||
+            LocalSize.current.width < 290.dp
+    )
 }
 
 @Composable
@@ -839,7 +846,8 @@ private fun WidgetNoteItem(note: Note, palette: WidgetPalette, compact: Boolean)
 private fun WidgetBottomBar(
     context: Context,
     state: WidgetSnapshot,
-    compact: Boolean
+    compact: Boolean,
+    stacked: Boolean
 ) {
     val p = state.palette
     val filters = if (compact) {
@@ -848,74 +856,109 @@ private fun WidgetBottomBar(
         listOf(Note.CATEGORY_ALL, Note.CATEGORY_WORK, Note.CATEGORY_PERSONAL)
     }
 
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+    if (stacked) {
+        Column(modifier = GlanceModifier.fillMaxWidth()) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WidgetAddAndVoiceControls(context = context, state = state, compact = compact)
+            }
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WidgetFilterPills(state = state, filters = filters, compact = compact)
+            }
+        }
+    } else {
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            WidgetAddAndVoiceControls(context = context, state = state, compact = compact)
+            Spacer(GlanceModifier.defaultWeight())
+            WidgetFilterPills(state = state, filters = filters, compact = compact)
+        }
+    }
+}
+
+@Composable
+private fun WidgetAddAndVoiceControls(
+    context: Context,
+    state: WidgetSnapshot,
+    compact: Boolean
+) {
+    val p = state.palette
+    Box(
+        modifier = GlanceModifier
+            .background(ImageProvider(p.pillRes))
+            .clickable(
+                actionStartActivity(
+                    openAppIntent(context, state.selectedDate, openAdd = true)
+                )
+            )
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 4.dp)
     ) {
+        Text(
+            text = if (compact) "+ Заметка" else "+ Новая заметка",
+            style = TextStyle(
+                color = ColorProvider(p.textPrimary),
+                fontSize = if (compact) 10.sp else 11.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            maxLines = 1
+        )
+    }
+
+    Spacer(GlanceModifier.width(6.dp))
+
+    Box(
+        modifier = GlanceModifier
+            .clickable(
+                actionStartActivity(
+                    openAppIntent(context, state.selectedDate, openVoice = true)
+                )
+            )
+            .padding(4.dp)
+    ) {
+        Image(
+            provider = ImageProvider(R.drawable.ic_widget_mic),
+            contentDescription = "Голосовой ввод",
+            modifier = GlanceModifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun WidgetFilterPills(
+    state: WidgetSnapshot,
+    filters: List<String>,
+    compact: Boolean
+) {
+    val p = state.palette
+    filters.forEachIndexed { idx, label ->
+        if (idx > 0) Spacer(GlanceModifier.width(4.dp))
+        val active = state.filter == label
         Box(
             modifier = GlanceModifier
-                .background(ImageProvider(p.pillRes))
+                .background(ImageProvider(if (active) p.filterActiveRes else p.filterInactiveRes))
                 .clickable(
-                    actionStartActivity(
-                        openAppIntent(context, state.selectedDate, openAdd = true)
+                    actionRunCallback<SelectFilterAction>(
+                        actionParametersOf(PARAM_FILTER to label)
                     )
                 )
-                .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 4.dp)
+                .padding(horizontal = if (compact) 7.dp else 8.dp, vertical = 3.dp)
         ) {
             Text(
-                text = if (compact) "+ Заметка" else "+ Новая заметка",
+                text = label,
                 style = TextStyle(
-                    color = ColorProvider(p.textPrimary),
-                    fontSize = if (compact) 10.sp else 11.sp,
-                    fontWeight = FontWeight.Medium
+                    color = ColorProvider(if (active) p.activeFilterText else p.textSecondary),
+                    fontSize = 10.sp,
+                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal
                 ),
                 maxLines = 1
             )
-        }
-
-        Spacer(GlanceModifier.width(6.dp))
-
-        Box(
-            modifier = GlanceModifier
-                .clickable(
-                    actionStartActivity(
-                        openAppIntent(context, state.selectedDate, openVoice = true)
-                    )
-                )
-                .padding(4.dp)
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_widget_mic),
-                contentDescription = "Голосовой ввод",
-                modifier = GlanceModifier.size(16.dp)
-            )
-        }
-
-        Spacer(GlanceModifier.defaultWeight())
-
-        filters.forEachIndexed { idx, label ->
-            if (idx > 0) Spacer(GlanceModifier.width(4.dp))
-            val active = state.filter == label
-            Box(
-                modifier = GlanceModifier
-                    .background(ImageProvider(if (active) p.filterActiveRes else p.filterInactiveRes))
-                    .clickable(
-                        actionRunCallback<SelectFilterAction>(
-                            actionParametersOf(PARAM_FILTER to label)
-                        )
-                    )
-                    .padding(horizontal = if (compact) 7.dp else 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        color = ColorProvider(if (active) p.activeFilterText else p.textSecondary),
-                        fontSize = 10.sp,
-                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal
-                    ),
-                    maxLines = 1
-                )
-            }
         }
     }
 }
