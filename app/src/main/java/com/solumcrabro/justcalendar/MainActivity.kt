@@ -1,258 +1,1019 @@
 package com.solumcrabro.justcalendar
 
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBackIosNew
-import androidx.compose.material.icons.filled.ArrowForwardIos
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val Bg = Color(0xFF171719)
-private val Panel = Color(0xFF242326)
-private val Accent = Color(0xFFE47B5C)
-private val Muted = Color(0xFF929095)
-private val MainText = Color(0xFFF2EFF0)
+data class LaunchRequest(
+    val id: Int = 0,
+    val date: LocalDate? = null,
+    val openAdd: Boolean = false,
+    val openVoice: Boolean = false
+)
 
 class MainActivity : ComponentActivity() {
+    private val launchRequestState = mutableStateOf(LaunchRequest())
+    private var requestCounter = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { CalendarScreen() }
+        enableEdgeToEdge()
+        ReminderScheduler.ensureChannel(this)
+        ReminderScheduler.rescheduleAll(this)
+        handleIncomingIntent(intent)
+        setContent {
+            val themeMode by NoteStore.observeTheme(this)
+                .collectAsState(initial = NoteStore.loadTheme(this))
+            JustCalendarTheme(themeMode = themeMode) {
+                CalendarScreen(
+                    themeMode = themeMode,
+                    launchRequest = launchRequestState.value,
+                    onCycleTheme = { NoteStore.saveTheme(this, themeMode.next()) }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val rawDate = intent.getStringExtra(EXTRA_DATE)
+        val parsedDate = rawDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val openAdd = intent.getBooleanExtra(EXTRA_OPEN_ADD, false)
+        val openVoice = intent.getBooleanExtra(EXTRA_OPEN_VOICE, false)
+        if (parsedDate != null || openAdd || openVoice) {
+            requestCounter += 1
+            launchRequestState.value = LaunchRequest(
+                id = requestCounter,
+                date = parsedDate,
+                openAdd = openAdd,
+                openVoice = openVoice
+            )
+            intent.removeExtra(EXTRA_OPEN_ADD)
+            intent.removeExtra(EXTRA_OPEN_VOICE)
+        }
+    }
+
+    companion object {
+        const val EXTRA_DATE = "extra_date"
+        const val EXTRA_OPEN_ADD = "extra_open_add"
+        const val EXTRA_OPEN_VOICE = "extra_open_voice"
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CalendarScreen() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var notes by remember { mutableStateOf(NoteStore.load(context)) }
-    var month by remember { mutableStateOf(YearMonth.now()) }
-    var selected by remember { mutableStateOf(LocalDate.now()) }
-    var showAdd by remember { mutableStateOf(false) }
-    var newText by remember { mutableStateOf("") }
-    var newCategory by remember { mutableStateOf("Личное") }
-    var filter by remember { mutableStateOf("Все") }
+private fun CalendarScreen(
+    themeMode: ThemeMode,
+    launchRequest: LaunchRequest,
+    onCycleTheme: () -> Unit
+) {
+    val context = LocalContext.current
+    val palette = LocalCalendarPalette.current
+    val ruLocale = remember { Locale("ru") }
 
-    val dayNotes = notes.filter { it.date == selected.toString() }
-    val doneCount = dayNotes.count { it.done }
-    val monthTitle = month.atDay(1).format(
-        DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))
-    ).uppercase(Locale("ru"))
+    val notes by NoteStore.observeNotes(context).collectAsState(initial = NoteStore.load(context))
+    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    var currentMonth by remember { mutableStateOf(YearMonth.now()) }
+    var filter by remember { mutableStateOf(Note.CATEGORY_ALL) }
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    fun persist(updated: List<Note>) {
-        notes = updated
-        NoteStore.save(context, updated)
+    var showEditor by remember { mutableStateOf(false) }
+    var editingNote by remember { mutableStateOf<Note?>(null) }
+    var prefilledVoiceText by remember { mutableStateOf("") }
+    var handledRequestId by remember { mutableIntStateOf(0) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent, background = Bg, surface = Panel,
-            onBackground = MainText, onSurface = MainText
-        )
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                editingNote = null
+                prefilledVoiceText = spoken
+                showEditor = true
+            }
+        }
+    }
+
+    fun startVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Продиктуйте заметку")
+        }
+        runCatching {
+            voiceLauncher.launch(intent)
+        }.onFailure {
+            Toast.makeText(context, "Голосовой ввод недоступен на устройстве", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(launchRequest.id) {
+        if (launchRequest.id > handledRequestId) {
+            handledRequestId = launchRequest.id
+            launchRequest.date?.let { date ->
+                selectedDate = date
+                currentMonth = YearMonth.from(date)
+            }
+            if (launchRequest.openVoice) {
+                startVoiceInput()
+            } else if (launchRequest.openAdd) {
+                editingNote = null
+                prefilledVoiceText = ""
+                showEditor = true
+            }
+        }
+    }
+
+    val dayNotes = remember(notes, selectedDate) {
+        notes.filter { it.date == selectedDate.toString() }
+    }
+    val doneCount = remember(dayNotes) { dayNotes.count { it.done } }
+    val visibleNotes = remember(dayNotes, filter, searchQuery, searchVisible) {
+        val byCategory = dayNotes.filter {
+            filter == Note.CATEGORY_ALL || it.category == filter
+        }
+        val byQuery = if (searchVisible && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim().lowercase(ruLocale)
+            byCategory.filter {
+                it.text.lowercase(ruLocale).contains(q) ||
+                    (it.time?.contains(q) == true)
+            }
+        } else {
+            byCategory
+        }
+        Note.sortForDisplay(byQuery)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = palette.windowBg
     ) {
-        Surface(Modifier.fillMaxSize(), color = Bg) {
-            Column(
-                Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 22.dp)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            val isLandscape = maxWidth >= 600.dp
+            val isCompactWidth = maxWidth < 400.dp
+            val panelShape = RoundedCornerShape(24.dp)
+            val panelBrush = Brush.verticalGradient(
+                listOf(palette.surfaceTop, palette.surfaceBottom)
+            )
+            val borderBrush = Brush.verticalGradient(
+                listOf(palette.surfaceTopSheen, palette.surfaceBorder, palette.surfaceBorder)
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(
+                        elevation = if (palette.isDark) 18.dp else 10.dp,
+                        shape = panelShape,
+                        ambientColor = Color.Black.copy(alpha = 0.45f),
+                        spotColor = Color.Black.copy(alpha = 0.45f)
+                    )
+                    .clip(panelShape)
+                    .background(panelBrush)
+                    .border(1.dp, borderBrush, panelShape)
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("JUST", color = Accent, fontSize = 13.sp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("CALENDAR", color = MainText, fontSize = 13.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(selected.format(DateTimeFormatter.ofPattern("d MMM", Locale("ru"))),
-                        color = Muted, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(20.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(monthTitle, color = MainText, fontSize = 22.sp,
-                        modifier = Modifier.weight(1f))
-                    IconButton(onClick = { month = month.minusMonths(1) }) {
-                        Icon(Icons.Default.ArrowBackIosNew, null, tint = Muted)
-                    }
-                    IconButton(onClick = { month = month.plusMonths(1) }) {
-                        Icon(Icons.Default.ArrowForwardIos, null, tint = Muted)
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach {
-                        Text(it, Modifier.weight(1f), color = Muted,
-                            fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                val first = month.atDay(1)
-                val offset = first.dayOfWeek.value - 1
-                val count = month.lengthOfMonth()
-                val rows = (offset + count + 6) / 7
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    repeat(rows) { week ->
-                        Row(Modifier.fillMaxWidth()) {
-                            repeat(7) { col ->
-                                val day = week * 7 + col - offset + 1
-                                Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) {
-                                    if (day in 1..count) {
-                                        val date = month.atDay(day)
-                                        val hasNotes = notes.any { it.date == date.toString() }
-                                        val isSelected = date == selected
-                                        Column(
-                                            Modifier.fillMaxSize()
-                                                .background(if (isSelected) Accent else Color.Transparent,
-                                                    RoundedCornerShape(12.dp))
-                                                .clickable { selected = date },
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Text("$day", color = if (isSelected) Color.White else MainText,
-                                                fontSize = 16.sp)
-                                            Spacer(Modifier.height(3.dp))
-                                            Box(Modifier.size(5.dp).background(
-                                                if (hasNotes) Accent else Color.Transparent, CircleShape
-                                            ))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("ЗАМЕТКИ И ДЕЛА", color = MainText, fontSize = 17.sp,
-                        modifier = Modifier.weight(1f))
-                    Text("${dayNotes.count { it.done }}/${dayNotes.size}",
-                        color = Accent, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Все", "Работа", "Личное").forEach { label ->
-                        FilterChip(
-                            selected = filter == label,
-                            onClick = { filter = label },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Accent.copy(alpha = .22f),
-                                selectedLabelColor = Accent
-                            )
+                if (isLandscape) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        CalendarPanel(
+                            modifier = Modifier
+                                .weight(0.45f)
+                                .fillMaxHeight()
+                                .padding(end = 16.dp),
+                            currentMonth = currentMonth,
+                            selectedDate = selectedDate,
+                            notes = notes,
+                            doneCount = doneCount,
+                            totalCount = dayNotes.size,
+                            themeMode = themeMode,
+                            onPrevMonth = { currentMonth = currentMonth.minusMonths(1) },
+                            onNextMonth = { currentMonth = currentMonth.plusMonths(1) },
+                            onSelectDate = { date ->
+                                selectedDate = date
+                                NoteStore.saveWidgetDate(context, date)
+                                CalendarWidgetProvider.updateAll(context)
+                            },
+                            onJumpToday = {
+                                val today = LocalDate.now()
+                                selectedDate = today
+                                currentMonth = YearMonth.from(today)
+                                NoteStore.saveWidgetDate(context, today)
+                                CalendarWidgetProvider.updateAll(context)
+                            },
+                            onCycleTheme = onCycleTheme
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(palette.divider)
+                        )
+
+                        NotesPanel(
+                            modifier = Modifier
+                                .weight(0.55f)
+                                .fillMaxHeight()
+                                .padding(start = 16.dp),
+                            selectedDate = selectedDate,
+                            notes = visibleNotes,
+                            filter = filter,
+                            searchVisible = searchVisible,
+                            searchQuery = searchQuery,
+                            compactAddLabel = false,
+                            onFilterChange = { filter = it },
+                            onToggleSearch = {
+                                searchVisible = !searchVisible
+                                if (!searchVisible) searchQuery = ""
+                            },
+                            onSearchQueryChange = { searchQuery = it },
+                            onToggleDone = { note -> NoteStore.toggleDone(context, note.id) },
+                            onEditNote = { note ->
+                                editingNote = note
+                                prefilledVoiceText = ""
+                                showEditor = true
+                            },
+                            onAddNote = {
+                                editingNote = null
+                                prefilledVoiceText = ""
+                                showEditor = true
+                            },
+                            onVoiceInput = { startVoiceInput() }
                         )
                     }
-                }
-                Spacer(Modifier.height(4.dp))
-                val visibleNotes = dayNotes.filter {
-                    filter == "Все" || it.category == filter
-                }
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(visibleNotes, key = { it.id }) { note ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = {
-                                persist(notes.map { if (it.id == note.id) it.copy(done = !it.done) else it })
-                            }) {
-                                Icon(Icons.Default.Check, null,
-                                    tint = if (note.done) Accent else Muted)
-                            }
-                            Text(note.text, Modifier.weight(1f),
-                                color = if (note.done) Muted else MainText,
-                                textDecoration = if (note.done) TextDecoration.LineThrough else TextDecoration.None,
-                                fontSize = 15.sp)
-                            IconButton(onClick = { persist(notes.filterNot { it.id == note.id }) }) {
-                                Icon(Icons.Default.Delete, null, tint = Muted)
-                            }
-                        }
-                        HorizontalDivider(color = Color.White.copy(alpha = .08f))
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        CalendarPanel(
+                            modifier = Modifier.fillMaxWidth(),
+                            currentMonth = currentMonth,
+                            selectedDate = selectedDate,
+                            notes = notes,
+                            doneCount = doneCount,
+                            totalCount = dayNotes.size,
+                            themeMode = themeMode,
+                            onPrevMonth = { currentMonth = currentMonth.minusMonths(1) },
+                            onNextMonth = { currentMonth = currentMonth.plusMonths(1) },
+                            onSelectDate = { date ->
+                                selectedDate = date
+                                NoteStore.saveWidgetDate(context, date)
+                                CalendarWidgetProvider.updateAll(context)
+                            },
+                            onJumpToday = {
+                                val today = LocalDate.now()
+                                selectedDate = today
+                                currentMonth = YearMonth.from(today)
+                                NoteStore.saveWidgetDate(context, today)
+                                CalendarWidgetProvider.updateAll(context)
+                            },
+                            onCycleTheme = onCycleTheme
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = palette.divider)
+                        Spacer(Modifier.height(14.dp))
+
+                        NotesPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            selectedDate = selectedDate,
+                            notes = visibleNotes,
+                            filter = filter,
+                            searchVisible = searchVisible,
+                            searchQuery = searchQuery,
+                            compactAddLabel = isCompactWidth,
+                            onFilterChange = { filter = it },
+                            onToggleSearch = {
+                                searchVisible = !searchVisible
+                                if (!searchVisible) searchQuery = ""
+                            },
+                            onSearchQueryChange = { searchQuery = it },
+                            onToggleDone = { note -> NoteStore.toggleDone(context, note.id) },
+                            onEditNote = { note ->
+                                editingNote = note
+                                prefilledVoiceText = ""
+                                showEditor = true
+                            },
+                            onAddNote = {
+                                editingNote = null
+                                prefilledVoiceText = ""
+                                showEditor = true
+                            },
+                            onVoiceInput = { startVoiceInput() }
+                        )
                     }
-                }
-                val progress = if (dayNotes.isEmpty()) 0f else doneCount.toFloat() / dayNotes.size
-                Text("ПРОГРЕСС ДНЯ  •  $doneCount ИЗ ${dayNotes.size}",
-                    color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(7.dp))
-                LinearProgressIndicator(
-                    progress = { progress }, modifier = Modifier.fillMaxWidth().height(5.dp),
-                    color = Accent, trackColor = Color.White.copy(alpha = .10f)
-                )
-                Spacer(Modifier.height(12.dp))
-                FilledTonalButton(
-                    onClick = { newText = ""; newCategory = "Личное"; showAdd = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Accent.copy(alpha = .20f), contentColor = Accent
-                    )
-                ) {
-                    Icon(Icons.Default.Add, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Новая заметка")
                 }
             }
         }
     }
 
-    if (showAdd) {
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("Новая заметка") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = newText, onValueChange = { newText = it },
-                        label = { Text("Текст заметки") },
-                        placeholder = { Text("Например: позвонить в сервис") }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Работа", "Личное").forEach { category ->
-                            FilterChip(
-                                selected = newCategory == category,
-                                onClick = { newCategory = category },
-                                label = { Text(category) }
+    if (showEditor) {
+        NoteEditorDialog(
+            selectedDate = selectedDate,
+            initialNote = editingNote,
+            prefilledText = prefilledVoiceText,
+            onRequestNotificationPermission = { requestNotificationPermissionIfNeeded() },
+            onSave = { saved -> NoteStore.upsertNote(context, saved) },
+            onDelete = { toDelete -> NoteStore.deleteNote(context, toDelete.id) },
+            onDismiss = {
+                showEditor = false
+                editingNote = null
+                prefilledVoiceText = ""
+            }
+        )
+    }
+}
+
+@Composable
+private fun CalendarPanel(
+    modifier: Modifier,
+    currentMonth: YearMonth,
+    selectedDate: LocalDate,
+    notes: List<Note>,
+    doneCount: Int,
+    totalCount: Int,
+    themeMode: ThemeMode,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+    onJumpToday: () -> Unit,
+    onCycleTheme: () -> Unit
+) {
+    val palette = LocalCalendarPalette.current
+    val ruLocale = remember { Locale("ru") }
+    val today = remember { LocalDate.now() }
+
+    val monthTitle = remember(currentMonth) {
+        currentMonth.atDay(1)
+            .format(DateTimeFormatter.ofPattern("LLLL yyyy", ruLocale))
+            .uppercase(ruLocale)
+    }
+    val selectedDayPill = remember(selectedDate) {
+        val raw = selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d", ruLocale))
+        raw.replaceFirstChar { it.titlecase(ruLocale) }
+    }
+    val datesWithNotes = remember(notes) {
+        notes.map { it.date }.toSet()
+    }
+
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = monthTitle,
+                color = palette.textPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            IconButton(onClick = onPrevMonth, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    Icons.Rounded.ChevronLeft,
+                    contentDescription = "Предыдущий месяц",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(onClick = onNextMonth, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = "Следующий месяц",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Spacer(Modifier.width(4.dp))
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = palette.pillBg,
+                border = BorderStroke(1.dp, palette.pillBorder),
+                modifier = Modifier.clickable { onJumpToday() }
+            ) {
+                Text(
+                    text = selectedDayPill,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+
+            Spacer(Modifier.width(4.dp))
+
+            IconButton(onClick = onCycleTheme, modifier = Modifier.size(30.dp)) {
+                val icon = when (themeMode) {
+                    ThemeMode.DARK -> Icons.Rounded.DarkMode
+                    ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                    ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = "Тема: ${themeMode.label}",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { dayName ->
+                Text(
+                    text = dayName,
+                    modifier = Modifier.weight(1f),
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        val firstDay = currentMonth.atDay(1)
+        val offset = firstDay.dayOfWeek.value - 1
+        val daysInMonth = currentMonth.lengthOfMonth()
+        val rows = (offset + daysInMonth + 6) / 7
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(rows) { week ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    repeat(7) { col ->
+                        val day = week * 7 + col - offset + 1
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .padding(horizontal = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (day in 1..daysInMonth) {
+                                val date = currentMonth.atDay(day)
+                                val isSelected = date == selectedDate
+                                val isToday = date == today
+                                val hasNotes = datesWithNotes.contains(date.toString())
+                                val cellShape = RoundedCornerShape(10.dp)
+
+                                Column(
+                                    modifier = Modifier
+                                        .size(width = 38.dp, height = 40.dp)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier
+                                                    .shadow(
+                                                        elevation = 8.dp,
+                                                        shape = cellShape,
+                                                        ambientColor = palette.accent,
+                                                        spotColor = palette.accent
+                                                    )
+                                                    .clip(cellShape)
+                                                    .background(palette.accent)
+                                            } else if (isToday) {
+                                                Modifier
+                                                    .clip(cellShape)
+                                                    .border(
+                                                        1.dp,
+                                                        palette.accent.copy(alpha = 0.55f),
+                                                        cellShape
+                                                    )
+                                            } else {
+                                                Modifier.clip(cellShape)
+                                            }
+                                        )
+                                        .clickable { onSelectDate(date) },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = "$day",
+                                        color = if (isSelected) Color.White else palette.textPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    hasNotes && isSelected -> Color.White
+                                                    hasNotes -> palette.dotColor
+                                                    else -> Color.Transparent
+                                                }
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        val progress = if (totalCount == 0) 0f else doneCount.toFloat() / totalCount
+        val percent = (progress * 100).toInt()
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Прогресс дня · $doneCount из $totalCount ${pluralTasks(totalCount)}",
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = palette.pillBg,
+                border = BorderStroke(1.dp, palette.pillBorder)
+            ) {
+                Text(
+                    text = "$percent%",
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(palette.progressTrack)
+        ) {
+            if (progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(palette.accent)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotesPanel(
+    modifier: Modifier,
+    selectedDate: LocalDate,
+    notes: List<Note>,
+    filter: String,
+    searchVisible: Boolean,
+    searchQuery: String,
+    compactAddLabel: Boolean,
+    onFilterChange: (String) -> Unit,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleDone: (Note) -> Unit,
+    onEditNote: (Note) -> Unit,
+    onAddNote: () -> Unit,
+    onVoiceInput: () -> Unit
+) {
+    val palette = LocalCalendarPalette.current
+    val ruLocale = remember { Locale("ru") }
+    val dayPrefix = remember(selectedDate) {
+        val today = LocalDate.now()
+        when (selectedDate) {
+            today -> "СЕГОДНЯ"
+            today.plusDays(1) -> "ЗАВТРА"
+            today.minusDays(1) -> "ВЧЕРА"
+            else -> selectedDate.format(DateTimeFormatter.ofPattern("d MMM", ruLocale))
+                .uppercase(ruLocale)
+                .replace(".", "")
+        }
+    }
+
+    Column(modifier = modifier) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(color = palette.textPrimary, fontWeight = FontWeight.Bold)) {
+                    append(dayPrefix)
+                }
+                withStyle(SpanStyle(color = palette.accent, fontWeight = FontWeight.Bold)) {
+                    append(" • ")
+                }
+                withStyle(SpanStyle(color = palette.textPrimary, fontWeight = FontWeight.Bold)) {
+                    append("ЗАМЕТКИ И ДЕЛА")
+                }
+            },
+            fontSize = 16.sp,
+            letterSpacing = 0.4.sp
+        )
+
+        AnimatedVisibility(visible = searchVisible) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                placeholder = { Text("Поиск по заметкам...", fontSize = 13.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Очистить",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Дата: ${selected.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))}",
-                        color = Muted, fontSize = 12.sp)
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (newText.isNotBlank()) {
-                        val updated = notes + Note(
-                            id = System.currentTimeMillis(),
-                            date = selected.toString(),
-                            text = newText.trim(),
-                            category = newCategory
-                        )
-                        notes = updated
-                        NoteStore.save(context, updated)
-                    }
-                    showAdd = false
-                }) { Text("Добавить", color = Accent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAdd = false }) { Text("Отмена") }
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (notes.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (searchVisible && searchQuery.isNotBlank()) {
+                        "Ничего не найдено"
+                    } else {
+                        "На этот день заметок нет"
+                    },
+                    color = palette.textSecondary,
+                    fontSize = 14.sp
+                )
             }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(notes, key = { it.id }) { note ->
+                    if (!note.done && note.isImportant) {
+                        ImportantNoteCard(
+                            note = note,
+                            onToggleDone = { onToggleDone(note) },
+                            onEdit = { onEditNote(note) }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    } else {
+                        StandardNoteRow(
+                            note = note,
+                            onToggleDone = { onToggleDone(note) },
+                            onEdit = { onEditNote(note) }
+                        )
+                        HorizontalDivider(color = palette.divider)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = palette.pillBg,
+                border = BorderStroke(1.dp, palette.pillBorder),
+                modifier = Modifier.clickable { onAddNote() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (compactAddLabel) "Заметка" else "Новая заметка",
+                        color = palette.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            IconButton(onClick = onVoiceInput, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Rounded.Mic,
+                    contentDescription = "Голосовой ввод",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            IconButton(onClick = onToggleSearch, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = "Поиск",
+                    tint = if (searchVisible) palette.accent else palette.textSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            Spacer(Modifier.width(6.dp))
+
+            listOf(Note.CATEGORY_ALL, Note.CATEGORY_WORK, Note.CATEGORY_PERSONAL).forEach { label ->
+                val active = filter == label
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (active) palette.activeFilterBg else Color.Transparent,
+                    border = if (active) null else BorderStroke(1.dp, palette.pillBorder),
+                    modifier = Modifier.clickable { onFilterChange(label) }
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) palette.activeFilterText else palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportantNoteCard(
+    note: Note,
+    onToggleDone: () -> Unit,
+    onEdit: () -> Unit
+) {
+    val palette = LocalCalendarPalette.current
+    val shape = RoundedCornerShape(12.dp)
+
+    Surface(
+        shape = shape,
+        color = palette.cardBg,
+        border = BorderStroke(1.dp, palette.cardBorder),
+        shadowElevation = if (palette.isDark) 2.dp else 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEdit() }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(48.dp)
+                    .background(palette.accent)
+            )
+            Box(
+                modifier = Modifier
+                    .clickable { onToggleDone() }
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.Warning,
+                    contentDescription = "Отметить выполненным",
+                    tint = palette.warning,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = note.displayText(),
+                color = palette.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp, top = 10.dp, bottom = 10.dp)
+            )
+            if (note.reminderEnabled && !note.time.isNullOrBlank()) {
+                Icon(
+                    Icons.Rounded.NotificationsActive,
+                    contentDescription = "Напоминание включено",
+                    tint = palette.accent,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StandardNoteRow(
+    note: Note,
+    onToggleDone: () -> Unit,
+    onEdit: () -> Unit
+) {
+    val palette = LocalCalendarPalette.current
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEdit() }
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable { onToggleDone() },
+            contentAlignment = Alignment.Center
+        ) {
+            if (note.done) {
+                Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = "Снять отметку",
+                    tint = palette.textCompleted,
+                    modifier = Modifier.size(17.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(palette.textSecondary)
+                )
+            }
+        }
+
+        Spacer(Modifier.width(6.dp))
+
+        Text(
+            text = note.displayText(),
+            color = if (note.done) palette.textCompleted else palette.textPrimary,
+            textDecoration = if (note.done) TextDecoration.LineThrough else TextDecoration.None,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f)
         )
+
+        if (!note.done && note.reminderEnabled && !note.time.isNullOrBlank()) {
+            Icon(
+                Icons.Rounded.NotificationsActive,
+                contentDescription = "Напоминание включено",
+                tint = palette.accent,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .size(15.dp)
+            )
+        }
+    }
+}
+
+private fun pluralTasks(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    return when {
+        mod100 in 11..14 -> "дел"
+        mod10 == 1 -> "дело"
+        mod10 in 2..4 -> "дела"
+        else -> "дел"
     }
 }
