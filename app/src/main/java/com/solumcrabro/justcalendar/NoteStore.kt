@@ -62,14 +62,19 @@ object NoteStore {
 
     fun upsertNote(context: Context, note: Note): List<Note> {
         val current = load(context)
-        val exists = current.any { it.id == note.id }
-        val updated = if (exists) {
-            current.map { if (it.id == note.id) note else it }
+        val existing = current.firstOrNull { it.id == note.id }
+        val merged = if (existing != null) {
+            note.copy(done = existing.done)
         } else {
-            current + note
+            note
+        }
+        val updated = if (existing != null) {
+            current.map { if (it.id == merged.id) merged else it }
+        } else {
+            current + merged
         }
         save(context, updated)
-        ReminderScheduler.schedule(context, note)
+        ReminderScheduler.schedule(context, merged)
         return updated
     }
 
