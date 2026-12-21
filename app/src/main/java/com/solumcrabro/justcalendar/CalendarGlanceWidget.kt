@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -139,63 +142,62 @@ class CalendarGlanceWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val notes = NoteStore.load(context)
-        val selectedDate = NoteStore.loadWidgetDate(context)
-        val currentMonth = NoteStore.loadWidgetMonth(context)
-        val filter = NoteStore.loadWidgetFilter(context)
-        val themeMode = NoteStore.loadTheme(context)
-        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val isDark = when (themeMode) {
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-            ThemeMode.SYSTEM -> systemDark
-        }
-        val palette = if (isDark) {
-            WidgetPalette(
-                isDark = true,
-                bgRes = R.drawable.widget_bg_dark,
-                urgentRes = R.drawable.widget_urgent_dark,
-                pillRes = R.drawable.widget_pill_dark,
-                filterActiveRes = R.drawable.widget_filter_active_dark,
-                filterInactiveRes = R.drawable.widget_filter_inactive_dark,
-                accent = Color(0xFFD96846),
-                textPrimary = Color(0xFFF3F1F2),
-                textSecondary = Color(0xFF918F96),
-                textCompleted = Color(0xFF6E6C73),
-                activeFilterText = Color(0xFFF0997B),
-                divider = Color(0x1EFFFFFF),
-                progressTrack = Color(0x22FFFFFF),
-                dotColor = Color(0xFFB5B3BA)
-            )
-        } else {
-            WidgetPalette(
-                isDark = false,
-                bgRes = R.drawable.widget_bg_light,
-                urgentRes = R.drawable.widget_urgent_light,
-                pillRes = R.drawable.widget_pill_light,
-                filterActiveRes = R.drawable.widget_filter_active_light,
-                filterInactiveRes = R.drawable.widget_filter_inactive_light,
-                accent = Color(0xFFCE603D),
-                textPrimary = Color(0xFF1D1C1B),
-                textSecondary = Color(0xFF7B7771),
-                textCompleted = Color(0xFFA09C96),
-                activeFilterText = Color(0xFF232120),
-                divider = Color(0xFFE5DFD7),
-                progressTrack = Color(0xFFE3DFD8),
-                dotColor = Color(0xFF8C8882)
-            )
-        }
-
-        val snapshot = WidgetSnapshot(
-            notes = notes,
-            selectedDate = selectedDate,
-            currentMonth = currentMonth,
-            filter = filter,
-            palette = palette
-        )
+        val initialState = NoteStore.loadWidgetState(context)
 
         provideContent {
+            val rawState by remember { NoteStore.observeWidgetState(context) }
+                .collectAsState(initial = initialState)
+            val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val isDark = when (rawState.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> systemDark
+            }
+            val palette = if (isDark) {
+                WidgetPalette(
+                    isDark = true,
+                    bgRes = R.drawable.widget_bg_dark,
+                    urgentRes = R.drawable.widget_urgent_dark,
+                    pillRes = R.drawable.widget_pill_dark,
+                    filterActiveRes = R.drawable.widget_filter_active_dark,
+                    filterInactiveRes = R.drawable.widget_filter_inactive_dark,
+                    accent = Color(0xFFD96846),
+                    textPrimary = Color(0xFFF3F1F2),
+                    textSecondary = Color(0xFF918F96),
+                    textCompleted = Color(0xFF6E6C73),
+                    activeFilterText = Color(0xFFF0997B),
+                    divider = Color(0x1EFFFFFF),
+                    progressTrack = Color(0x22FFFFFF),
+                    dotColor = Color(0xFFB5B3BA)
+                )
+            } else {
+                WidgetPalette(
+                    isDark = false,
+                    bgRes = R.drawable.widget_bg_light,
+                    urgentRes = R.drawable.widget_urgent_light,
+                    pillRes = R.drawable.widget_pill_light,
+                    filterActiveRes = R.drawable.widget_filter_active_light,
+                    filterInactiveRes = R.drawable.widget_filter_inactive_light,
+                    accent = Color(0xFFCE603D),
+                    textPrimary = Color(0xFF1D1C1B),
+                    textSecondary = Color(0xFF7B7771),
+                    textCompleted = Color(0xFFA09C96),
+                    activeFilterText = Color(0xFF232120),
+                    divider = Color(0xFFE5DFD7),
+                    progressTrack = Color(0xFFE3DFD8),
+                    dotColor = Color(0xFF8C8882)
+                )
+            }
+
+            val snapshot = WidgetSnapshot(
+                notes = rawState.notes,
+                selectedDate = rawState.selectedDate,
+                currentMonth = rawState.currentMonth,
+                filter = rawState.filter,
+                palette = palette
+            )
+
             val size = LocalSize.current
             when {
                 size.height < 200.dp -> CompactHorizontalWidget(context, snapshot)

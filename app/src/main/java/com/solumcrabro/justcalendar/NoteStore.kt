@@ -178,4 +178,30 @@ object NoteStore {
     fun saveWidgetFilter(context: Context, filter: String) {
         prefs(context).edit().putString(KEY_WIDGET_FILTER, filter).apply()
     }
+
+    data class WidgetState(
+        val notes: List<Note>,
+        val selectedDate: LocalDate,
+        val currentMonth: YearMonth,
+        val filter: String,
+        val themeMode: ThemeMode
+    )
+
+    fun loadWidgetState(context: Context): WidgetState = WidgetState(
+        notes = load(context),
+        selectedDate = loadWidgetDate(context),
+        currentMonth = loadWidgetMonth(context),
+        filter = loadWidgetFilter(context),
+        themeMode = loadTheme(context)
+    )
+
+    fun observeWidgetState(context: Context): Flow<WidgetState> = callbackFlow {
+        val sp = prefs(context)
+        trySend(loadWidgetState(context))
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            trySend(loadWidgetState(context))
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 }
