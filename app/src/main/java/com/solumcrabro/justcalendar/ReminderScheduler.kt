@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -78,6 +79,7 @@ object ReminderScheduler {
         val pending = reminderPendingIntent(context, noteId, null)
         alarmManager.cancel(pending)
         pending.cancel()
+        NotificationManagerCompat.from(context).cancel(requestCode(noteId))
     }
 
     fun rescheduleAll(context: Context) {
