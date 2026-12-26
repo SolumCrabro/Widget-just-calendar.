@@ -33,6 +33,8 @@ data class DeviceCalendarEvent(
 
 object DeviceCalendarSync {
 
+    private const val OWNED_EVENT_DESCRIPTION_PREFIX = "Just Calendar • "
+
     fun hasReadPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(
             context,
@@ -186,7 +188,12 @@ object DeviceCalendarSync {
             val existingId = note.calendarEventId
             if (existingId != null && existingId > 0L) {
                 val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
-                val updated = context.contentResolver.update(updateUri, values, null, null)
+                val updated = context.contentResolver.update(
+                    updateUri,
+                    values,
+                    "${CalendarContract.Events.DESCRIPTION} LIKE ?",
+                    arrayOf("$OWNED_EVENT_DESCRIPTION_PREFIX%")
+                )
                 if (updated > 0) return@runCatching existingId
             }
             val inserted = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
@@ -198,7 +205,11 @@ object DeviceCalendarSync {
         if (eventId == null || eventId <= 0L || !hasWritePermission(context)) return
         runCatching {
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-            context.contentResolver.delete(uri, null, null)
+            context.contentResolver.delete(
+                uri,
+                "${CalendarContract.Events.DESCRIPTION} LIKE ?",
+                arrayOf("$OWNED_EVENT_DESCRIPTION_PREFIX%")
+            )
         }
     }
 }
