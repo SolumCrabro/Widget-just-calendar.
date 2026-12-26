@@ -921,7 +921,7 @@ private fun NotesPanel(
                     }
                 }
 
-                items(deviceEvents, key = { "cal_${it.id}_${it.time}" }) { event ->
+                items(deviceEvents, key = { "cal_${it.id}_${it.date}_${it.time}" }) { event ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

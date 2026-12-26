@@ -106,6 +106,7 @@ object DeviceCalendarSync {
                 CalendarContract.Instances.EVENT_ID,
                 CalendarContract.Instances.TITLE,
                 CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.END,
                 CalendarContract.Instances.ALL_DAY,
                 CalendarContract.Instances.CALENDAR_DISPLAY_NAME
             )
@@ -120,6 +121,7 @@ object DeviceCalendarSync {
                 val idIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.EVENT_ID)
                 val titleIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.TITLE)
                 val beginIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.BEGIN)
+                val endIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.END)
                 val allDayIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.ALL_DAY)
                 val calIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
 
@@ -129,28 +131,46 @@ object DeviceCalendarSync {
                     val title = cursor.getString(titleIdx)?.trim().orEmpty()
                     if (title.isEmpty()) continue
                     val begin = cursor.getLong(beginIdx)
+                    val endMillisEvent = cursor.getLong(endIdx)
                     val isAllDay = cursor.getInt(allDayIdx) == 1
                     val calName = cursor.getString(calIdx) ?: "Календарь"
 
-                    val eventDate: LocalDate
+                    val eventStartDate: LocalDate
+                    val eventEndDate: LocalDate
                     val eventTime: String?
                     if (isAllDay) {
-                        eventDate = Instant.ofEpochMilli(begin).atZone(ZoneOffset.UTC).toLocalDate()
+                        eventStartDate = Instant.ofEpochMilli(begin).atZone(ZoneOffset.UTC).toLocalDate()
+                        val rawEnd = if (endMillisEvent > begin) {
+                            Instant.ofEpochMilli(endMillisEvent).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
+                        } else {
+                            eventStartDate
+                        }
+                        eventEndDate = if (rawEnd.isBefore(eventStartDate)) eventStartDate else rawEnd
                         eventTime = null
                     } else {
-                        val zdt = Instant.ofEpochMilli(begin).atZone(zone)
-                        eventDate = zdt.toLocalDate()
-                        eventTime = zdt.toLocalTime().format(timeFmt)
+                        val startZdt = Instant.ofEpochMilli(begin).atZone(zone)
+                        eventStartDate = startZdt.toLocalDate()
+                        val rawEnd = if (endMillisEvent > begin) {
+                            Instant.ofEpochMilli(endMillisEvent - 1L).atZone(zone).toLocalDate()
+                        } else {
+                            eventStartDate
+                        }
+                        eventEndDate = if (rawEnd.isBefore(eventStartDate)) eventStartDate else rawEnd
+                        eventTime = startZdt.toLocalTime().format(timeFmt)
                     }
 
-                    if (!eventDate.isBefore(start) && !eventDate.isAfter(end)) {
+                    val clampedStart = if (eventStartDate.isBefore(start)) start else eventStartDate
+                    val clampedEnd = if (eventEndDate.isAfter(end)) end else eventEndDate
+                    var day = clampedStart
+                    while (!day.isAfter(clampedEnd)) {
                         events += DeviceCalendarEvent(
                             id = eventId,
-                            date = eventDate,
+                            date = day,
                             title = title,
-                            time = eventTime,
+                            time = if (day == eventStartDate) eventTime else null,
                             calendarName = calName
                         )
+                        day = day.plusDays(1)
                     }
                 }
             }
