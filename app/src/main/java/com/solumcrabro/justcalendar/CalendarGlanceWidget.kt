@@ -817,7 +817,11 @@ private fun LargeVerticalWidget(context: Context, state: WidgetSnapshot) {
                 Text(
                     text = "◦ ${if (event.time != null) "${event.title} (${event.time})" else event.title}",
                     style = TextStyle(color = ColorProvider(p.textSecondary), fontSize = state.fs(11f)),
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .clickable(actionStartActivity(openAppIntent(context, state.selectedDate)))
+                        .padding(vertical = 2.dp)
                 )
             }
             item {
