@@ -129,7 +129,9 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         val rawDate = intent.getStringExtra(EXTRA_DATE)
-        val parsedDate = rawDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val parsedDate = rawDate?.let {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        }?.takeIf { it.year in 1900..2100 }
         val openAdd = intent.getBooleanExtra(EXTRA_OPEN_ADD, false)
         val openVoice = intent.getBooleanExtra(EXTRA_OPEN_VOICE, false)
         if (parsedDate != null || openAdd || openVoice) {

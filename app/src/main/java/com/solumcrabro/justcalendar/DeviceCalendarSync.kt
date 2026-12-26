@@ -90,24 +90,24 @@ object DeviceCalendarSync {
     ): List<DeviceCalendarEvent> {
         if (!hasReadPermission(context)) return emptyList()
         val zone = ZoneId.systemDefault()
-        val startMillis = start.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val endMillis = end.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
-
-        val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
-        ContentUris.appendId(builder, startMillis)
-        ContentUris.appendId(builder, endMillis)
-
-        val projection = arrayOf(
-            CalendarContract.Instances.EVENT_ID,
-            CalendarContract.Instances.TITLE,
-            CalendarContract.Instances.BEGIN,
-            CalendarContract.Instances.ALL_DAY,
-            CalendarContract.Instances.CALENDAR_DISPLAY_NAME
-        )
-
         val events = mutableListOf<DeviceCalendarEvent>()
         val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
         runCatching {
+            val startMillis = start.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val endMillis = end.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+
+            val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+            ContentUris.appendId(builder, startMillis)
+            ContentUris.appendId(builder, endMillis)
+
+            val projection = arrayOf(
+                CalendarContract.Instances.EVENT_ID,
+                CalendarContract.Instances.TITLE,
+                CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.ALL_DAY,
+                CalendarContract.Instances.CALENDAR_DISPLAY_NAME
+            )
+
             context.contentResolver.query(
                 builder.build(),
                 projection,
@@ -161,29 +161,28 @@ object DeviceCalendarSync {
         val date = runCatching { LocalDate.parse(note.date) }.getOrNull() ?: return note.calendarEventId
         val parsedTime = note.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
 
-        val values = ContentValues().apply {
-            put(CalendarContract.Events.CALENDAR_ID, calendarId)
-            put(CalendarContract.Events.TITLE, note.text)
-            put(CalendarContract.Events.DESCRIPTION, "Just Calendar • ${note.category}")
-            if (parsedTime == null) {
-                val startUtc = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-                val endUtc = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-                put(CalendarContract.Events.DTSTART, startUtc)
-                put(CalendarContract.Events.DTEND, endUtc)
-                put(CalendarContract.Events.ALL_DAY, 1)
-                put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
-            } else {
-                val zone = ZoneId.systemDefault()
-                val start = ZonedDateTime.of(date, parsedTime, zone).toInstant().toEpochMilli()
-                val end = start + 60L * 60L * 1000L
-                put(CalendarContract.Events.DTSTART, start)
-                put(CalendarContract.Events.DTEND, end)
-                put(CalendarContract.Events.ALL_DAY, 0)
-                put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
-            }
-        }
-
         return runCatching {
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, calendarId)
+                put(CalendarContract.Events.TITLE, note.text)
+                put(CalendarContract.Events.DESCRIPTION, "Just Calendar • ${note.category}")
+                if (parsedTime == null) {
+                    val startUtc = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    val endUtc = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    put(CalendarContract.Events.DTSTART, startUtc)
+                    put(CalendarContract.Events.DTEND, endUtc)
+                    put(CalendarContract.Events.ALL_DAY, 1)
+                    put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+                } else {
+                    val zone = ZoneId.systemDefault()
+                    val start = ZonedDateTime.of(date, parsedTime, zone).toInstant().toEpochMilli()
+                    val end = start + 60L * 60L * 1000L
+                    put(CalendarContract.Events.DTSTART, start)
+                    put(CalendarContract.Events.DTEND, end)
+                    put(CalendarContract.Events.ALL_DAY, 0)
+                    put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+                }
+            }
             val existingId = note.calendarEventId
             if (existingId != null && existingId > 0L) {
                 val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
