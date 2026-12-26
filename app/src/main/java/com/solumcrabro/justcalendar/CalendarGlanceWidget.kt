@@ -825,7 +825,7 @@ private fun LargeVerticalWidget(context: Context, state: WidgetSnapshot) {
                     WidgetBottomBar(
                         context = context,
                         state = state,
-                        compact = true,
+                        compact = false,
                         stacked = LocalSize.current.width < 320.dp
                     )
                 }
