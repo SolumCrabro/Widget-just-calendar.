@@ -266,8 +266,10 @@ object DeviceCalendarSync {
             val inserted = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
             val newId = inserted?.lastPathSegment?.toLongOrNull()
             if (newId != null && existingId != null && existingCalendarId != null && existingCalendarId != calendarId) {
-                val oldUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
-                context.contentResolver.delete(oldUri, null, null)
+                runCatching {
+                    val oldUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
+                    context.contentResolver.delete(oldUri, null, null)
+                }
             }
             newId
         }.getOrNull() ?: note.calendarEventId
