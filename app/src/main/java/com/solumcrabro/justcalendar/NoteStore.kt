@@ -103,7 +103,8 @@ object NoteStore {
     fun deleteNote(context: Context, noteId: Long): List<Note> {
         val current = load(context)
         val target = current.firstOrNull { it.id == noteId }
-        if (target?.calendarEventId != null) {
+        val settings = loadSettings(context)
+        if (settings.exportToDeviceCalendar && target?.calendarEventId != null) {
             DeviceCalendarSync.deleteEvent(context, target.calendarEventId)
         }
         val updated = current.filterNot { it.id == noteId }
