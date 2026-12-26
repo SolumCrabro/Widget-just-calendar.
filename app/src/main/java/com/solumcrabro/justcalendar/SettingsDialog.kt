@@ -356,7 +356,8 @@ fun SettingsDialog(
                             }
                         }
 
-                        if (settings.exportCalendarId > 0L) {
+                        val hasValidExportCalendar = writableCalendars.any { it.id == settings.exportCalendarId }
+                        if (hasValidExportCalendar) {
                             OutlinedButton(
                                 onClick = {
                                     val count = NoteStore.exportAllNotesToDeviceCalendar(

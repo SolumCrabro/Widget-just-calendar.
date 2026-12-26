@@ -158,8 +158,13 @@ object DeviceCalendarSync {
         return events
     }
 
+    fun isCalendarWritable(context: Context, calendarId: Long): Boolean {
+        if (calendarId <= 0L) return false
+        return listWritableCalendars(context).any { it.id == calendarId }
+    }
+
     fun upsertEvent(context: Context, note: Note, calendarId: Long): Long? {
-        if (!hasWritePermission(context) || calendarId <= 0L) return note.calendarEventId
+        if (!hasWritePermission(context) || !isCalendarWritable(context, calendarId)) return note.calendarEventId
         val date = runCatching { LocalDate.parse(note.date) }.getOrNull() ?: return note.calendarEventId
         val parsedTime = note.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
 
