@@ -183,8 +183,24 @@ object DeviceCalendarSync {
     }
 
     fun isCalendarWritable(context: Context, calendarId: Long): Boolean {
-        if (calendarId <= 0L) return false
-        return listWritableCalendars(context).any { it.id == calendarId }
+        if (calendarId <= 0L || !hasReadPermission(context)) return false
+        return runCatching {
+            val selection =
+                "${CalendarContract.Calendars._ID} = ? AND " +
+                    "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND " +
+                    "${CalendarContract.Calendars.DELETED} = 0"
+            val args = arrayOf(
+                calendarId.toString(),
+                CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()
+            )
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(CalendarContract.Calendars._ID),
+                selection,
+                args,
+                null
+            )?.use { cursor -> cursor.moveToFirst() } ?: false
+        }.getOrDefault(false)
     }
 
     private fun isOwnedEvent(context: Context, eventId: Long): Boolean {
