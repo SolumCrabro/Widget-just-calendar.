@@ -14,6 +14,14 @@ object NoteStore {
     private const val PREFS = "just_calendar"
     private const val KEY_NOTES = "notes"
     private const val KEY_THEME = "theme_mode"
+    private const val KEY_ACCENT = "accent_preset"
+    private const val KEY_WIDGET_DAYS_MODE = "widget_days_mode"
+    private const val KEY_WIDGET_FONT_SCALE = "widget_font_scale"
+    private const val KEY_SHOW_HOLIDAYS = "show_holidays"
+    private const val KEY_HOLIDAY_REGION = "holiday_region"
+    private const val KEY_READ_DEVICE_CALENDAR = "read_device_calendar"
+    private const val KEY_EXPORT_DEVICE_CALENDAR = "export_device_calendar"
+    private const val KEY_EXPORT_CALENDAR_ID = "export_calendar_id"
     private const val KEY_WIDGET_DATE = "widget_selected_date"
     private const val KEY_WIDGET_DATE_SET_ON = "widget_selected_date_set_on"
     private const val KEY_WIDGET_MONTH = "widget_month"
@@ -29,6 +37,7 @@ object NoteStore {
             (0 until array.length()).map { i ->
                 val item = array.getJSONObject(i)
                 val rawTime = item.optString("time", "").takeIf { it.isNotBlank() }
+                val rawEventId = if (item.has("calendarEventId")) item.optLong("calendarEventId", -1L) else -1L
                 Note(
                     id = item.optLong("id"),
                     date = item.optString("date"),
@@ -37,7 +46,8 @@ object NoteStore {
                     category = item.optString("category", Note.CATEGORY_PERSONAL),
                     time = rawTime,
                     isImportant = item.optBoolean("isImportant", false),
-                    reminderEnabled = item.optBoolean("reminderEnabled", false)
+                    reminderEnabled = item.optBoolean("reminderEnabled", false),
+                    calendarEventId = rawEventId.takeIf { it > 0L }
                 )
             }
         }.getOrDefault(emptyList())
@@ -55,6 +65,7 @@ object NoteStore {
                 if (!note.time.isNullOrBlank()) put("time", note.time)
                 put("isImportant", note.isImportant)
                 put("reminderEnabled", note.reminderEnabled)
+                note.calendarEventId?.let { put("calendarEventId", it) }
             })
         }
         prefs(context).edit().putString(KEY_NOTES, array.toString()).apply()
@@ -64,10 +75,20 @@ object NoteStore {
     fun upsertNote(context: Context, note: Note): List<Note> {
         val current = load(context)
         val existing = current.firstOrNull { it.id == note.id }
-        val merged = if (existing != null) {
-            note.copy(done = existing.done)
+        var merged = if (existing != null) {
+            note.copy(
+                done = existing.done,
+                calendarEventId = existing.calendarEventId ?: note.calendarEventId
+            )
         } else {
             note
+        }
+        val settings = loadSettings(context)
+        if (settings.exportToDeviceCalendar && settings.exportCalendarId > 0L) {
+            val eventId = DeviceCalendarSync.upsertEvent(context, merged, settings.exportCalendarId)
+            if (eventId != merged.calendarEventId) {
+                merged = merged.copy(calendarEventId = eventId)
+            }
         }
         val updated = if (existing != null) {
             current.map { if (it.id == merged.id) merged else it }
@@ -80,7 +101,12 @@ object NoteStore {
     }
 
     fun deleteNote(context: Context, noteId: Long): List<Note> {
-        val updated = load(context).filterNot { it.id == noteId }
+        val current = load(context)
+        val target = current.firstOrNull { it.id == noteId }
+        if (target?.calendarEventId != null) {
+            DeviceCalendarSync.deleteEvent(context, target.calendarEventId)
+        }
+        val updated = current.filterNot { it.id == noteId }
         ReminderScheduler.cancel(context, noteId)
         save(context, updated)
         return updated
@@ -118,6 +144,25 @@ object NoteStore {
         return updated
     }
 
+    fun exportAllNotesToDeviceCalendar(context: Context, calendarId: Long): Int {
+        if (calendarId <= 0L || !DeviceCalendarSync.hasWritePermission(context)) return 0
+        val current = load(context)
+        var exportedCount = 0
+        val updated = current.map { note ->
+            val eventId = DeviceCalendarSync.upsertEvent(context, note, calendarId)
+            if (eventId != null && eventId > 0L) {
+                exportedCount += 1
+                note.copy(calendarEventId = eventId)
+            } else {
+                note
+            }
+        }
+        if (exportedCount > 0) {
+            save(context, updated)
+        }
+        return exportedCount
+    }
+
     fun observeNotes(context: Context): Flow<List<Note>> = callbackFlow {
         val sp = prefs(context)
         trySend(load(context))
@@ -130,24 +175,50 @@ object NoteStore {
         awaitClose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    fun loadTheme(context: Context): ThemeMode =
-        ThemeMode.fromKey(prefs(context).getString(KEY_THEME, ThemeMode.DARK.key))
+    fun loadSettings(context: Context): AppSettings {
+        val sp = prefs(context)
+        return AppSettings(
+            themeMode = ThemeMode.fromKey(sp.getString(KEY_THEME, ThemeMode.DARK.key)),
+            accent = AccentPreset.fromKey(sp.getString(KEY_ACCENT, AccentPreset.TERRACOTTA.key)),
+            widgetDaysMode = WidgetDaysMode.fromKey(sp.getString(KEY_WIDGET_DAYS_MODE, WidgetDaysMode.AUTO.key)),
+            widgetFontScale = WidgetFontScale.fromKey(sp.getString(KEY_WIDGET_FONT_SCALE, WidgetFontScale.NORMAL.key)),
+            showHolidays = sp.getBoolean(KEY_SHOW_HOLIDAYS, false),
+            holidayRegion = HolidayRegion.fromKey(sp.getString(KEY_HOLIDAY_REGION, HolidayRegion.AUTO.key)),
+            readDeviceCalendar = sp.getBoolean(KEY_READ_DEVICE_CALENDAR, false),
+            exportToDeviceCalendar = sp.getBoolean(KEY_EXPORT_DEVICE_CALENDAR, false),
+            exportCalendarId = sp.getLong(KEY_EXPORT_CALENDAR_ID, -1L)
+        )
+    }
 
-    fun saveTheme(context: Context, mode: ThemeMode) {
-        prefs(context).edit().putString(KEY_THEME, mode.key).apply()
+    fun saveSettings(context: Context, settings: AppSettings) {
+        prefs(context).edit()
+            .putString(KEY_THEME, settings.themeMode.key)
+            .putString(KEY_ACCENT, settings.accent.key)
+            .putString(KEY_WIDGET_DAYS_MODE, settings.widgetDaysMode.key)
+            .putString(KEY_WIDGET_FONT_SCALE, settings.widgetFontScale.key)
+            .putBoolean(KEY_SHOW_HOLIDAYS, settings.showHolidays)
+            .putString(KEY_HOLIDAY_REGION, settings.holidayRegion.key)
+            .putBoolean(KEY_READ_DEVICE_CALENDAR, settings.readDeviceCalendar)
+            .putBoolean(KEY_EXPORT_DEVICE_CALENDAR, settings.exportToDeviceCalendar)
+            .putLong(KEY_EXPORT_CALENDAR_ID, settings.exportCalendarId)
+            .apply()
         CalendarWidgetProvider.updateAll(context)
     }
 
-    fun observeTheme(context: Context): Flow<ThemeMode> = callbackFlow {
+    fun observeSettings(context: Context): Flow<AppSettings> = callbackFlow {
         val sp = prefs(context)
-        trySend(loadTheme(context))
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == KEY_THEME || key == null) {
-                trySend(loadTheme(context))
-            }
+        trySend(loadSettings(context))
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            trySend(loadSettings(context))
         }
         sp.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    fun loadTheme(context: Context): ThemeMode = loadSettings(context).themeMode
+
+    fun saveTheme(context: Context, mode: ThemeMode) {
+        saveSettings(context, loadSettings(context).copy(themeMode = mode))
     }
 
     fun loadWidgetDate(context: Context): LocalDate {
@@ -201,7 +272,7 @@ object NoteStore {
         val selectedDate: LocalDate,
         val currentMonth: YearMonth,
         val filter: String,
-        val themeMode: ThemeMode
+        val settings: AppSettings
     )
 
     fun loadWidgetState(context: Context): WidgetState = WidgetState(
@@ -209,7 +280,7 @@ object NoteStore {
         selectedDate = loadWidgetDate(context),
         currentMonth = loadWidgetMonth(context),
         filter = loadWidgetFilter(context),
-        themeMode = loadTheme(context)
+        settings = loadSettings(context)
     )
 
     fun observeWidgetState(context: Context): Flow<WidgetState> = callbackFlow {

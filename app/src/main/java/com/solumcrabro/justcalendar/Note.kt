@@ -25,7 +25,8 @@ data class Note(
     val category: String = CATEGORY_PERSONAL,
     val time: String? = null,
     val isImportant: Boolean = false,
-    val reminderEnabled: Boolean = false
+    val reminderEnabled: Boolean = false,
+    val calendarEventId: Long? = null
 ) {
     fun displayText(): String {
         val t = time?.takeIf { it.isNotBlank() } ?: return text

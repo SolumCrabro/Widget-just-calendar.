@@ -40,16 +40,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -105,13 +105,16 @@ class MainActivity : ComponentActivity() {
         ReminderScheduler.rescheduleAll(this)
         handleIncomingIntent(intent)
         setContent {
-            val themeMode by NoteStore.observeTheme(this)
-                .collectAsState(initial = NoteStore.loadTheme(this))
-            JustCalendarTheme(themeMode = themeMode) {
+            val settings by NoteStore.observeSettings(this)
+                .collectAsState(initial = NoteStore.loadSettings(this))
+            JustCalendarTheme(
+                themeMode = settings.themeMode,
+                accent = settings.accent
+            ) {
                 CalendarScreen(
-                    themeMode = themeMode,
+                    settings = settings,
                     launchRequest = launchRequestState.value,
-                    onCycleTheme = { NoteStore.saveTheme(this, themeMode.next()) }
+                    onUpdateSettings = { updated -> NoteStore.saveSettings(this, updated) }
                 )
             }
         }
@@ -151,9 +154,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun CalendarScreen(
-    themeMode: ThemeMode,
+    settings: AppSettings,
     launchRequest: LaunchRequest,
-    onCycleTheme: () -> Unit
+    onUpdateSettings: (AppSettings) -> Unit
 ) {
     val context = LocalContext.current
     val palette = LocalCalendarPalette.current
@@ -167,6 +170,7 @@ private fun CalendarScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     var showEditor by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<Note?>(null) }
     var prefilledVoiceText by remember { mutableStateOf("") }
     var handledRequestId by remember { mutableIntStateOf(0) }
@@ -235,6 +239,53 @@ private fun CalendarScreen(
         }
     }
 
+    val monthHolidays = remember(currentMonth, settings.showHolidays, settings.holidayRegion) {
+        if (settings.showHolidays) {
+            HolidayProvider.holidaysForMonth(currentMonth, settings.holidayRegion)
+        } else {
+            emptyMap()
+        }
+    }
+
+    val exportedEventIds = remember(notes) {
+        notes.mapNotNull { it.calendarEventId }.toSet()
+    }
+
+    val monthDeviceEvents = remember(
+        currentMonth,
+        settings.readDeviceCalendar,
+        exportedEventIds
+    ) {
+        if (settings.readDeviceCalendar && DeviceCalendarSync.hasReadPermission(context)) {
+            DeviceCalendarSync.loadEventsInRange(
+                context = context,
+                start = currentMonth.atDay(1),
+                end = currentMonth.atEndOfMonth(),
+                excludeEventIds = exportedEventIds
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    val selectedHolidays = remember(selectedDate, settings.showHolidays, settings.holidayRegion) {
+        if (settings.showHolidays) {
+            HolidayProvider.holidaysForDate(selectedDate, settings.holidayRegion)
+        } else {
+            emptyList()
+        }
+    }
+
+    val selectedDeviceEvents = remember(monthDeviceEvents, selectedDate, searchVisible, searchQuery) {
+        val dayEvents = monthDeviceEvents.filter { it.date == selectedDate }
+        if (searchVisible && searchQuery.isNotBlank()) {
+            val q = searchQuery.trim().lowercase(ruLocale)
+            dayEvents.filter { it.title.lowercase(ruLocale).contains(q) }
+        } else {
+            dayEvents
+        }
+    }
+
     val dayNotes = remember(notes, selectedDate) {
         notes.filter { it.date == selectedDate.toString() }
     }
@@ -253,6 +304,13 @@ private fun CalendarScreen(
             byCategory
         }
         Note.sortForDisplay(byQuery)
+    }
+
+    val datesWithContent = remember(notes, monthDeviceEvents) {
+        buildSet {
+            notes.forEach { add(it.date) }
+            monthDeviceEvents.forEach { add(it.date.toString()) }
+        }
     }
 
     Surface(
@@ -298,10 +356,10 @@ private fun CalendarScreen(
                                 .padding(end = 16.dp),
                             currentMonth = currentMonth,
                             selectedDate = selectedDate,
-                            notes = notes,
+                            datesWithContent = datesWithContent,
+                            holidayDates = monthHolidays.keys,
                             doneCount = doneCount,
                             totalCount = dayNotes.size,
-                            themeMode = themeMode,
                             onPrevMonth = { currentMonth = currentMonth.minusMonths(1) },
                             onNextMonth = { currentMonth = currentMonth.plusMonths(1) },
                             onSelectDate = { date ->
@@ -316,7 +374,7 @@ private fun CalendarScreen(
                                 NoteStore.saveWidgetDate(context, today)
                                 CalendarWidgetProvider.updateAll(context)
                             },
-                            onCycleTheme = onCycleTheme
+                            onOpenSettings = { showSettings = true }
                         )
 
                         Box(
@@ -333,6 +391,8 @@ private fun CalendarScreen(
                                 .padding(start = 16.dp),
                             selectedDate = selectedDate,
                             notes = visibleNotes,
+                            holidays = selectedHolidays,
+                            deviceEvents = selectedDeviceEvents,
                             filter = filter,
                             searchVisible = searchVisible,
                             searchQuery = searchQuery,
@@ -363,10 +423,10 @@ private fun CalendarScreen(
                             modifier = Modifier.fillMaxWidth(),
                             currentMonth = currentMonth,
                             selectedDate = selectedDate,
-                            notes = notes,
+                            datesWithContent = datesWithContent,
+                            holidayDates = monthHolidays.keys,
                             doneCount = doneCount,
                             totalCount = dayNotes.size,
-                            themeMode = themeMode,
                             onPrevMonth = { currentMonth = currentMonth.minusMonths(1) },
                             onNextMonth = { currentMonth = currentMonth.plusMonths(1) },
                             onSelectDate = { date ->
@@ -381,7 +441,7 @@ private fun CalendarScreen(
                                 NoteStore.saveWidgetDate(context, today)
                                 CalendarWidgetProvider.updateAll(context)
                             },
-                            onCycleTheme = onCycleTheme
+                            onOpenSettings = { showSettings = true }
                         )
 
                         Spacer(Modifier.height(14.dp))
@@ -394,6 +454,8 @@ private fun CalendarScreen(
                                 .fillMaxWidth(),
                             selectedDate = selectedDate,
                             notes = visibleNotes,
+                            holidays = selectedHolidays,
+                            deviceEvents = selectedDeviceEvents,
                             filter = filter,
                             searchVisible = searchVisible,
                             searchQuery = searchQuery,
@@ -438,6 +500,14 @@ private fun CalendarScreen(
             }
         )
     }
+
+    if (showSettings) {
+        SettingsDialog(
+            settings = settings,
+            onUpdateSettings = onUpdateSettings,
+            onDismiss = { showSettings = false }
+        )
+    }
 }
 
 @Composable
@@ -445,15 +515,15 @@ private fun CalendarPanel(
     modifier: Modifier,
     currentMonth: YearMonth,
     selectedDate: LocalDate,
-    notes: List<Note>,
+    datesWithContent: Set<String>,
+    holidayDates: Set<LocalDate>,
     doneCount: Int,
     totalCount: Int,
-    themeMode: ThemeMode,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onJumpToday: () -> Unit,
-    onCycleTheme: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val palette = LocalCalendarPalette.current
     val ruLocale = remember { Locale("ru") }
@@ -467,9 +537,6 @@ private fun CalendarPanel(
     val selectedDayPill = remember(selectedDate) {
         val raw = selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d", ruLocale))
         raw.replaceFirstChar { it.titlecase(ruLocale) }
-    }
-    val datesWithNotes = remember(notes) {
-        notes.map { it.date }.toSet()
     }
 
     Column(modifier = modifier) {
@@ -524,17 +591,12 @@ private fun CalendarPanel(
 
             Spacer(Modifier.width(4.dp))
 
-            IconButton(onClick = onCycleTheme, modifier = Modifier.size(30.dp)) {
-                val icon = when (themeMode) {
-                    ThemeMode.DARK -> Icons.Rounded.DarkMode
-                    ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                    ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                }
+            IconButton(onClick = onOpenSettings, modifier = Modifier.size(30.dp)) {
                 Icon(
-                    imageVector = icon,
-                    contentDescription = "Тема: ${themeMode.label}",
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Настройки",
                     tint = palette.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -576,7 +638,8 @@ private fun CalendarPanel(
                                 val date = currentMonth.atDay(day)
                                 val isSelected = date == selectedDate
                                 val isToday = date == today
-                                val hasNotes = datesWithNotes.contains(date.toString())
+                                val isHoliday = date in holidayDates
+                                val hasNotes = datesWithContent.contains(date.toString())
                                 val cellShape = RoundedCornerShape(10.dp)
 
                                 Column(
@@ -611,9 +674,13 @@ private fun CalendarPanel(
                                 ) {
                                     Text(
                                         text = "$day",
-                                        color = if (isSelected) Color.White else palette.textPrimary,
+                                        color = when {
+                                            isSelected -> Color.White
+                                            isHoliday -> palette.accent
+                                            else -> palette.textPrimary
+                                        },
                                         fontSize = 15.sp,
-                                        fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal
+                                        fontWeight = if (isSelected || isToday || isHoliday) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Box(
@@ -622,7 +689,8 @@ private fun CalendarPanel(
                                             .clip(CircleShape)
                                             .background(
                                                 when {
-                                                    hasNotes && isSelected -> Color.White
+                                                    (hasNotes || isHoliday) && isSelected -> Color.White
+                                                    isHoliday -> palette.accent
                                                     hasNotes -> palette.dotColor
                                                     else -> Color.Transparent
                                                 }
@@ -693,6 +761,8 @@ private fun NotesPanel(
     modifier: Modifier,
     selectedDate: LocalDate,
     notes: List<Note>,
+    holidays: List<String>,
+    deviceEvents: List<DeviceCalendarEvent>,
     filter: String,
     searchVisible: Boolean,
     searchQuery: String,
@@ -763,7 +833,7 @@ private fun NotesPanel(
 
         Spacer(Modifier.height(10.dp))
 
-        if (notes.isEmpty()) {
+        if (notes.isEmpty() && holidays.isEmpty() && deviceEvents.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -785,6 +855,35 @@ private fun NotesPanel(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                items(holidays, key = { "holiday_$it" }) { holiday ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.activeFilterBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Celebration,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = holiday,
+                                color = palette.activeFilterText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
                 items(notes, key = { it.id }) { note ->
                     if (!note.done && note.isImportant) {
                         ImportantNoteCard(
@@ -801,6 +900,36 @@ private fun NotesPanel(
                         )
                         HorizontalDivider(color = palette.divider)
                     }
+                }
+
+                items(deviceEvents, key = { "cal_${it.id}_${it.time}" }) { event ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.Event,
+                            contentDescription = "Событие календаря",
+                            tint = palette.accent,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (event.time != null) "${event.title} (${event.time})" else event.title,
+                                color = palette.textPrimary,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = event.calendarName,
+                                color = palette.textSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = palette.divider)
                 }
             }
         }
