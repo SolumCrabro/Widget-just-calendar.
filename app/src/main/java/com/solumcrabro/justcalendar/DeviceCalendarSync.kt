@@ -203,21 +203,26 @@ object DeviceCalendarSync {
         }.getOrDefault(false)
     }
 
-    private fun isOwnedEvent(context: Context, eventId: Long): Boolean {
-        if (!hasReadPermission(context) || eventId <= 0L) return false
+    private fun ownedEventCalendarId(context: Context, eventId: Long): Long? {
+        if (!hasReadPermission(context) || eventId <= 0L) return null
         return runCatching {
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
             context.contentResolver.query(
                 uri,
-                arrayOf(CalendarContract.Events.DESCRIPTION),
+                arrayOf(CalendarContract.Events.DESCRIPTION, CalendarContract.Events.CALENDAR_ID),
                 null,
                 null,
                 null
             )?.use { cursor ->
-                cursor.moveToFirst() &&
-                    (cursor.getString(0)?.startsWith(OWNED_EVENT_DESCRIPTION_PREFIX) == true)
-            } ?: false
-        }.getOrDefault(false)
+                if (cursor.moveToFirst() &&
+                    cursor.getString(0)?.startsWith(OWNED_EVENT_DESCRIPTION_PREFIX) == true
+                ) {
+                    cursor.getLong(1)
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
     }
 
     fun upsertEvent(context: Context, note: Note, calendarId: Long): Long? {
@@ -248,19 +253,29 @@ object DeviceCalendarSync {
                 }
             }
             val existingId = note.calendarEventId
-            if (existingId != null && existingId > 0L && isOwnedEvent(context, existingId)) {
+            val existingCalendarId = if (existingId != null && existingId > 0L) {
+                ownedEventCalendarId(context, existingId)
+            } else {
+                null
+            }
+            if (existingId != null && existingCalendarId == calendarId) {
                 val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
                 val updated = context.contentResolver.update(updateUri, values, null, null)
                 if (updated > 0) return@runCatching existingId
             }
             val inserted = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
-            inserted?.lastPathSegment?.toLongOrNull()
+            val newId = inserted?.lastPathSegment?.toLongOrNull()
+            if (newId != null && existingId != null && existingCalendarId != null && existingCalendarId != calendarId) {
+                val oldUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
+                context.contentResolver.delete(oldUri, null, null)
+            }
+            newId
         }.getOrNull() ?: note.calendarEventId
     }
 
     fun deleteEvent(context: Context, eventId: Long?) {
         if (eventId == null || eventId <= 0L || !hasWritePermission(context)) return
-        if (!isOwnedEvent(context, eventId)) return
+        if (ownedEventCalendarId(context, eventId) == null) return
         runCatching {
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
             context.contentResolver.delete(uri, null, null)
