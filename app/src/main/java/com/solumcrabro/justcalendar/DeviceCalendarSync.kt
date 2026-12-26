@@ -183,6 +183,23 @@ object DeviceCalendarSync {
         return listWritableCalendars(context).any { it.id == calendarId }
     }
 
+    private fun isOwnedEvent(context: Context, eventId: Long): Boolean {
+        if (!hasReadPermission(context) || eventId <= 0L) return false
+        return runCatching {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            context.contentResolver.query(
+                uri,
+                arrayOf(CalendarContract.Events.DESCRIPTION),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                cursor.moveToFirst() &&
+                    (cursor.getString(0)?.startsWith(OWNED_EVENT_DESCRIPTION_PREFIX) == true)
+            } ?: false
+        }.getOrDefault(false)
+    }
+
     fun upsertEvent(context: Context, note: Note, calendarId: Long): Long? {
         if (!hasWritePermission(context) || !isCalendarWritable(context, calendarId)) return note.calendarEventId
         val date = runCatching { LocalDate.parse(note.date) }.getOrNull() ?: return note.calendarEventId
@@ -192,7 +209,7 @@ object DeviceCalendarSync {
             val values = ContentValues().apply {
                 put(CalendarContract.Events.CALENDAR_ID, calendarId)
                 put(CalendarContract.Events.TITLE, note.text)
-                put(CalendarContract.Events.DESCRIPTION, "Just Calendar • ${note.category}")
+                put(CalendarContract.Events.DESCRIPTION, "$OWNED_EVENT_DESCRIPTION_PREFIX${note.category}")
                 if (parsedTime == null) {
                     val startUtc = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
                     val endUtc = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -211,14 +228,9 @@ object DeviceCalendarSync {
                 }
             }
             val existingId = note.calendarEventId
-            if (existingId != null && existingId > 0L) {
+            if (existingId != null && existingId > 0L && isOwnedEvent(context, existingId)) {
                 val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
-                val updated = context.contentResolver.update(
-                    updateUri,
-                    values,
-                    "${CalendarContract.Events.DESCRIPTION} LIKE ?",
-                    arrayOf("$OWNED_EVENT_DESCRIPTION_PREFIX%")
-                )
+                val updated = context.contentResolver.update(updateUri, values, null, null)
                 if (updated > 0) return@runCatching existingId
             }
             val inserted = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
@@ -228,13 +240,10 @@ object DeviceCalendarSync {
 
     fun deleteEvent(context: Context, eventId: Long?) {
         if (eventId == null || eventId <= 0L || !hasWritePermission(context)) return
+        if (!isOwnedEvent(context, eventId)) return
         runCatching {
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-            context.contentResolver.delete(
-                uri,
-                "${CalendarContract.Events.DESCRIPTION} LIKE ?",
-                arrayOf("$OWNED_EVENT_DESCRIPTION_PREFIX%")
-            )
+            context.contentResolver.delete(uri, null, null)
         }
     }
 }
