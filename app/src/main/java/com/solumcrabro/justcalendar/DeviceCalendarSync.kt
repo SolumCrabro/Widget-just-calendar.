@@ -114,7 +114,7 @@ object DeviceCalendarSync {
             context.contentResolver.query(
                 builder.build(),
                 projection,
-                null,
+                "${CalendarContract.Instances.VISIBLE} = 1",
                 null,
                 "${CalendarContract.Instances.BEGIN} ASC"
             )?.use { cursor ->
