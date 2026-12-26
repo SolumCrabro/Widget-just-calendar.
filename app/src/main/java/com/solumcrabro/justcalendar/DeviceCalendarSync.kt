@@ -93,6 +93,7 @@ object DeviceCalendarSync {
         if (!hasReadPermission(context)) return emptyList()
         val zone = ZoneId.systemDefault()
         val events = mutableListOf<DeviceCalendarEvent>()
+        val seenKeys = hashSetOf<Triple<Long, LocalDate, String?>>()
         val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
         runCatching {
             val startMillis = start.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -163,13 +164,16 @@ object DeviceCalendarSync {
                     val clampedEnd = if (eventEndDate.isAfter(end)) end else eventEndDate
                     var day = clampedStart
                     while (!day.isAfter(clampedEnd)) {
-                        events += DeviceCalendarEvent(
-                            id = eventId,
-                            date = day,
-                            title = title,
-                            time = if (day == eventStartDate) eventTime else null,
-                            calendarName = calName
-                        )
+                        val dayTime = if (day == eventStartDate) eventTime else null
+                        if (seenKeys.add(Triple(eventId, day, dayTime))) {
+                            events += DeviceCalendarEvent(
+                                id = eventId,
+                                date = day,
+                                title = title,
+                                time = dayTime,
+                                calendarName = calName
+                            )
+                        }
                         day = day.plusDays(1)
                     }
                 }
